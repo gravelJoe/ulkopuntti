@@ -121,9 +121,6 @@
 .switch.is-on .switch-thumb {
   transform: translateX(20px);
 }
-.switch-row:disabled {
-  opacity: 0.5;
-}
 
 .row-title {
   font-size: 17px;

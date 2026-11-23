@@ -43,7 +43,7 @@ beforeEach(() =>
       { id: 'row', name: 'Row', place: 'indoor', kind: 'machine', sets: 2, step: 5, progression: { increase: 2.5 } },
     ],
     ownPlates: [{ weight: 1.25, pairs: 1 }],
-    gyms: [{ id: 'g', name: 'Gym', withOwnPlates: true, plates: [{ weight: 10, pairs: 1 }], bars: [{ id: 'bar', name: 'Olympic', weight: 20 }] }],
+    gyms: [{ id: 'g', name: 'Gym', withOwnPlates: true, plates: [{ weight: 10, pairs: 1 }], bars: [{ id: 'bar', name: 'Olympic', weight: 20 }, { id: 'ez', name: 'EZ bar', weight: 10 }] }],
   }),
 );
 
@@ -69,6 +69,18 @@ describe('setWithoutOwnPlates', () => {
     const next = forget(session({ sets: [true, false] }));
     expect(next.slots[0].weight.bench).toBe(42.5);
     expect(next.slots[0].plan.bench.rounded).toBe(42.5);
+  });
+
+  it('a bar change after leaving own plates at home rounds with the gym plates only', () => {
+    // EZ bar 10 kg: gym's 10s alone reach at most 30 kg; with the own 1.25s, 32.5 kg.
+    const next = sessionReducer(forget(session()), { type: 'setBar', slot: 0, barId: 'ez' });
+    expect(next.slots[0].plan.bench).toMatchObject({ rounded: 30, cantLoadMore: true });
+    expect(next.slots[0].weight.bench).toBe(30);
+  });
+
+  it('a bar change with own plates along rounds with them', () => {
+    const next = sessionReducer(session(), { type: 'setBar', slot: 0, barId: 'ez' });
+    expect(next.slots[0].plan.bench).toMatchObject({ rounded: 32.5, cantLoadMore: true });
   });
 
   it('leaves machine exercises alone', () => {

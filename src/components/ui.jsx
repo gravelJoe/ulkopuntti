@@ -73,14 +73,13 @@ export function SegmentedControl({ options, value, onChange, label, disabled }) 
 }
 
 /** An on/off row (iOS-style switch). type="button", so it is safe inside a <form>. */
-export function SwitchRow({ title, subtitle, checked, onChange, disabled }) {
+export function SwitchRow({ title, subtitle, checked, onChange }) {
   return (
     <button
       type="button"
       role="switch"
       aria-checked={checked}
       className="list-row switch-row"
-      disabled={disabled}
       onClick={() => onChange(!checked)}
     >
       <div className="list-row-content">

@@ -18,7 +18,7 @@ confirm dialog). Weight display goes through `formatWeight` from
 | `ui.jsx` | `InsetGroup({ header, footer, padded, children })` | Grouped list section. |
 | `ui.jsx` | `ListRow({ onClick, chevron, leading, className, children, ...rest })` | List row. Renders a `<button type="button">` when `onClick` is set (so it never submits a surrounding form), otherwise a `<div>`. Extra props (e.g. `aria-expanded`, `aria-controls`) go to that element. |
 | `ui.jsx` | `SegmentedControl({ options, value, onChange, label, disabled })` | `options: [{ value, label }]`. Calls `onChange(value)`. The options are `type="button"`, so choosing one never submits a form. |
-| `ui.jsx` | `SwitchRow({ title, subtitle, checked, onChange, disabled })` | On/off row with an iOS-style switch: `<button type="button" role="switch" aria-checked>`. Calls `onChange(!checked)`. |
+| `ui.jsx` | `SwitchRow({ title, subtitle, checked, onChange })` | On/off row with an iOS-style switch: `<button type="button" role="switch" aria-checked>`. Calls `onChange(!checked)`. |
 | `ConfirmDialog.jsx` | `ConfirmProvider({ children })` | Context provider that renders the active dialog. Mounted in `src/App.jsx`. |
 | `ConfirmDialog.jsx` | `useConfirm()` | Returns `confirm({ title, message, confirmLabel = 'OK', cancelLabel = 'Cancel', destructive })`, which returns a `Promise`. |
 | `WeightStepper.jsx` | `default WeightStepper({ value, onChange, label, step = WEIGHT_STEP })` | Minus/plus weight stepper. Tap the value to type an exact number. |

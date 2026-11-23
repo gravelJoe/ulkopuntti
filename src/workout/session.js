@@ -37,6 +37,7 @@ const mapOptions = (options, fn) => Object.fromEntries(options.map((id) => [id, 
  *     noPlanOffline: false,                               // offline with no history cache
  *   }],
  *   progression: true,   // indoor session of a logged-in user (plans + result buttons)
+ *   withoutOwnPlates: false, // own plates left at home today: round with the gym's plates only
  * }
  *
  * Plan = planFor() result + { increase, planned, rounded, cantLoadMore, offline }.
@@ -100,6 +101,7 @@ export async function createSession(workout, gymId = null) {
     workoutId: workout.id,
     place,
     gymId: place === 'indoor' ? gymId : null,
+    withoutOwnPlates: false,
     startedAt: nowISO(),
     progression,
     slots: workout.slots.map((slot) => {
@@ -146,7 +148,7 @@ export function sessionReducer(state, action) {
         // done, and only if the weight is still the one the plan gave (keep hand-edits).
         const plan = slot.plan?.[id];
         if (plan?.base == null || slot.sets[id].some(Boolean)) return next;
-        const r = roundPlan(plan, plan.increase, ctxFor(id, state.gymId, action.barId));
+        const r = roundPlan(plan, plan.increase, ctxFor(id, state.gymId, action.barId, { withoutOwn: state.withoutOwnPlates }));
         return {
           ...next,
           weight: slot.weight[id] === plan.rounded ? { ...slot.weight, [id]: r.weight } : slot.weight,
@@ -159,6 +161,28 @@ export function sessionReducer(state, action) {
         ...slot,
         outcome: { ...(slot.outcome ?? {}), [slot.selected]: action.outcome },
       }));
+
+    case 'setWithoutOwnPlates': {
+      // Own plates in or out: re-round every barbell plan that has no set done
+      // yet. Same rule as a bar change: the weight follows only if it is still
+      // the one the plan gave (hand-edited weights are kept).
+      const withoutOwn = action.value;
+      return {
+        ...state,
+        withoutOwnPlates: withoutOwn,
+        slots: state.slots.map((slot) => {
+          let { weight, plan } = slot;
+          for (const id of slot.options) {
+            const p = plan?.[id];
+            if (!isBarbell(id) || p?.base == null || slot.sets[id].some(Boolean)) continue;
+            const r = roundPlan(p, p.increase, ctxFor(id, state.gymId, slot.bar?.[id] ?? null, { withoutOwn }));
+            if (weight[id] === p.rounded) weight = { ...weight, [id]: r.weight };
+            plan = { ...plan, [id]: { ...p, rounded: r.weight, cantLoadMore: r.cantLoadMore } };
+          }
+          return weight === slot.weight && plan === slot.plan ? slot : { ...slot, weight, plan };
+        }),
+      };
+    }
 
     case 'setWeight':
       return updateSlot(state, action.slot, (slot) => ({

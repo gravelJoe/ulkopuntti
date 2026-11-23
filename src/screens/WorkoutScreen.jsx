@@ -16,7 +16,7 @@ import {
 } from '../workout/session.js';
 import { useRestTimer } from '../hooks/useRestTimer.js';
 import { useWakeLock } from '../hooks/useWakeLock.js';
-import { InsetGroup, LargeTitle, ListRow, NavBar } from '../components/ui.jsx';
+import { InsetGroup, LargeTitle, ListRow, NavBar, SwitchRow } from '../components/ui.jsx';
 import { useConfirm } from '../components/ConfirmDialog.jsx';
 import ExerciseCard from '../components/ExerciseCard.jsx';
 import RecentHistory from '../components/RecentHistory.jsx';
@@ -250,6 +250,14 @@ export default function WorkoutScreen() {
             <div className="row-subtitle">Gym</div>
             <div className="row-title">{gym?.name ?? 'Not chosen'}</div>
           </ListRow>
+          {gym?.withOwnPlates && (
+            <SwitchRow
+              title="My own plates"
+              subtitle={session.withoutOwnPlates ? "Left at home — using only the gym's plates" : 'With me'}
+              checked={!session.withoutOwnPlates}
+              onChange={(withMe) => dispatch({ type: 'setWithoutOwnPlates', value: !withMe })}
+            />
+          )}
         </InsetGroup>
       )}
 
@@ -267,6 +275,7 @@ export default function WorkoutScreen() {
           indoor={indoor}
           gym={gym}
           gymId={session.gymId ?? null}
+          withoutOwnPlates={session.withoutOwnPlates ?? false}
           progressive={progressive}
         />
       ))}

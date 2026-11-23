@@ -7,7 +7,9 @@
 //   exercises: [{ id, name, place, kind ('machine'|'barbell'), sets, step, archived?,
 //                 restSeconds? (null, or 30–600 s in steps of 15: this exercise's own rest) }]
 //   workouts:  [{ id, name, badge, place, weekday, slots: [{ options: [exerciseId] }], archived? }]
-//   gyms:      [{ id, name, lat?, lon?, radius, plateSource ('gym'|'own'), plates, bars }]
+//   gyms:      [{ id, name, lat?, lon?, radius, autoDetect, withOwnPlates, plates, bars }]
+//              (withOwnPlates: the user's own plates are added to the gym's plates;
+//               autoDetect: false = keep the location but never pick this gym by GPS)
 //   ownPlates: [{ weight, pairs }]                 (the user's own plate set)
 //   trainingMode: 'outdoor' | 'indoor' | 'both'   (both = GPS picks the place)
 //   holdWeeks: weeks a lowered weight is held after a Go down (0 = no hold)
@@ -29,6 +31,7 @@ import {
 } from '../config/workouts.js';
 import { cacheProgram, currentScope, fetchProgram, loadCachedProgram, putProgram } from '../data/repository.js';
 import { DEFAULT_TUNE } from '../utils/tunes.js';
+import { combinePlates } from '../utils/plates.js';
 
 export const WEEKDAYS = [
   { value: 1, short: 'Mo', name: 'Monday' },
@@ -116,7 +119,16 @@ function normalize(next) {
     ...next,
     exercises,
     workouts,
-    gyms: (next.gyms ?? []).map((g) => ({ plateSource: 'gym', plates: [], bars: [], radius: 200, lat: null, lon: null, ...g })),
+    gyms: (next.gyms ?? []).map(({ plateSource: _old, ...g }) => ({
+      plates: [],
+      bars: [],
+      radius: 200,
+      lat: null,
+      lon: null,
+      ...g,
+      withOwnPlates: g.withOwnPlates === true,
+      autoDetect: g.autoDetect !== false,
+    })),
     ownPlates: next.ownPlates ?? [],
     trainingMode: next.trainingMode ?? 'outdoor',
     holdWeeks: next.holdWeeks ?? HOLD_WEEKS_DEFAULT,
@@ -183,9 +195,16 @@ export const activeWorkoutsAt = (place) => activeWorkouts().filter((w) => workou
 export const indoorGyms = () => program.gyms;
 export const getGym = (id) => program.gyms.find((g) => g.id === id) ?? null;
 export const ownPlates = () => program.ownPlates;
-/** The plates to use at this gym: its own set, or the user's. */
-export const platesAt = (gym) => (gym?.plateSource === 'own' ? program.ownPlates : gym?.plates ?? []);
+/**
+ * The plates to use at this gym: the gym's own set, plus the user's own plates
+ * when the gym is set to "I bring my own plates too". withoutOwn: the user
+ * left their plates at home today (set during a workout).
+ */
+export const platesAt = (gym, { withoutOwn = false } = {}) =>
+  gym?.withOwnPlates && !withoutOwn ? combinePlates(gym.plates ?? [], program.ownPlates) : gym?.plates ?? [];
 export const hasLocation = (gym) => gym?.lat !== null && gym?.lat !== undefined && gym?.lon !== null && gym?.lon !== undefined;
+/** Gyms the app may pick by GPS: they have a location and detection is on. */
+export const detectableGyms = () => program.gyms.filter((g) => hasLocation(g) && g.autoDetect !== false);
 export const trainingMode = () => program.trainingMode;
 export const holdWeeks = () => program.holdWeeks;
 export const alarmTune = () => program.alarmTune;

@@ -8,13 +8,20 @@ import { DEFAULT_BARS } from '../utils/plates.js';
 import { formatWeight } from '../utils/format.js';
 import { useConfirm } from '../components/ConfirmDialog.jsx';
 import PlateListEditor from '../components/PlateListEditor.jsx';
-import { InsetGroup, LargeTitle, ListRow, NavBar, SegmentedControl } from '../components/ui.jsx';
+import { InsetGroup, LargeTitle, ListRow, NavBar, SegmentedControl, SwitchRow } from '../components/ui.jsx';
 
 const RADIUS_OPTIONS = [100, 200, 500, 1000].map((v) => ({ value: v, label: v < 1000 ? `${v} m` : '1 km' }));
-const PLATE_SOURCE_OPTIONS = [
-  { value: 'gym', label: "The gym's plates" },
-  { value: 'own', label: 'My own plates' },
-];
+
+/** "20×2 · 10×1" — the user's own plates, heaviest first. */
+function ownPlatesSummary() {
+  const list = ownPlates();
+  if (!list.length) return 'none set up yet';
+  return list
+    .slice()
+    .sort((a, b) => b.weight - a.weight)
+    .map((p) => `${formatWeight(p.weight)}×${p.pairs}`)
+    .join(' · ');
+}
 
 export default function GymEditScreen() {
   const { gymId } = useParams();
@@ -30,7 +37,8 @@ export default function GymEditScreen() {
   const [accuracy, setAccuracy] = useState(null);
   const [usedHere, setUsedHere] = useState(false); // location taken just now = we're at the gym
   const [radius, setRadius] = useState(existing?.radius ?? 200);
-  const [plateSource, setPlateSource] = useState(existing?.plateSource ?? 'gym');
+  const [withOwnPlates, setWithOwnPlates] = useState(existing?.withOwnPlates ?? false);
+  const [autoDetect, setAutoDetect] = useState(existing?.autoDetect ?? true);
   const [plates, setPlates] = useState(existing?.plates ?? []);
   const [bars, setBars] = useState(existing?.bars ?? DEFAULT_BARS.map((b) => ({ ...b, id: newId('bar') })));
   const [barName, setBarName] = useState('');
@@ -79,7 +87,8 @@ export default function GymEditScreen() {
       lat: spot?.lat ?? null,
       lon: spot?.lon ?? null,
       radius,
-      plateSource,
+      autoDetect,
+      withOwnPlates,
       plates,
       bars,
     };
@@ -134,31 +143,21 @@ export default function GymEditScreen() {
         </InsetGroup>
 
         {/* ── Plates ─────────────────────────────────────────── */}
-        <InsetGroup header="Plates" padded>
-          <SegmentedControl label="Plates" options={PLATE_SOURCE_OPTIONS} value={plateSource} onChange={setPlateSource} />
+        <section className="inset-group">
+          <h2 className="inset-group-header">Plates at this gym</h2>
+          <PlateListEditor plates={plates} onChange={setPlates} />
+          <p className="inset-group-footer">Pairs = one plate for each side of the bar.</p>
+        </section>
+        <InsetGroup
+          footer={
+            withOwnPlates
+              ? `Your plates are added to the gym's: ${ownPlatesSummary()}. Edit them in Indoor gyms → My own plates. You can leave them out during a workout.`
+              : "Turn on if you bring plates of your own. They are added to the gym's plates."
+          }
+        >
+          {/* Plain text, not a link: leaving this screen would lose unsaved edits. */}
+          <SwitchRow title="I bring my own plates too" checked={withOwnPlates} onChange={setWithOwnPlates} />
         </InsetGroup>
-        {plateSource === 'gym' ? (
-          <section className="inset-group">
-            <h2 className="inset-group-header">Plates at this gym</h2>
-            <PlateListEditor plates={plates} onChange={setPlates} />
-            <p className="inset-group-footer">Pairs = one plate for each side of the bar.</p>
-          </section>
-        ) : (
-          <InsetGroup footer="Your own set is used here. You set it up once, for all gyms.">
-            <ListRow onClick={() => navigate('/settings/plates')} chevron>
-              <div className="row-title">My own plates</div>
-              <div className="row-meta">
-                {ownPlates().length
-                  ? ownPlates()
-                      .slice()
-                      .sort((a, b) => b.weight - a.weight)
-                      .map((p) => `${formatWeight(p.weight)}×${p.pairs}`)
-                      .join(' · ')
-                  : 'Not set up yet'}
-              </div>
-            </ListRow>
-          </InsetGroup>
-        )}
 
         {/* ── Bars ───────────────────────────────────────────── */}
         <section className="inset-group">
@@ -224,7 +223,7 @@ export default function GymEditScreen() {
         >
           <ListRow onClick={locating ? undefined : useCurrentLocation}>
             <div className="row-action">
-              {locating ? 'Finding your location…' : spot ? '⦿ Update to my current location' : '⦿ Use my current location'}
+              {locating ? 'Finding your location…' : spot ? 'Update to my current location' : 'Use my current location'}
             </div>
           </ListRow>
           {spot && (
@@ -235,6 +234,20 @@ export default function GymEditScreen() {
         </InsetGroup>
 
         {spot && (
+          <InsetGroup
+            footer={
+              autoDetect
+                ? 'The app picks this gym by itself when you are here.'
+                : mode === 'both'
+                  ? "Location kept, but the app won't switch to indoor workouts here on its own."
+                  : "Location kept, but the app won't pick this gym by itself."
+            }
+          >
+            <SwitchRow title="Recognise this gym automatically" checked={autoDetect} onChange={setAutoDetect} />
+          </InsetGroup>
+        )}
+
+        {spot && autoDetect && (
           <InsetGroup header="Recognise within" footer="Indoors GPS is rough — 200 m works for most gyms." padded>
             <SegmentedControl label="Detection radius" options={RADIUS_OPTIONS} value={radius} onChange={setRadius} />
           </InsetGroup>

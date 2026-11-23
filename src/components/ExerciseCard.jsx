@@ -41,7 +41,7 @@ function planLine(slot, exerciseId) {
  * gym: the indoor gym for barbell exercises (null outdoors / not known yet).
  * progressive: indoor session of a logged-in user — show the plan and the result buttons.
  */
-export default function ExerciseCard({ slot, slotIndex, currentIndex, dispatch, onToggleSet, cardRef, indoor, gym, gymId = null, progressive }) {
+export default function ExerciseCard({ slot, slotIndex, currentIndex, dispatch, onToggleSet, cardRef, indoor, gym, gymId = null, withoutOwnPlates = false, progressive }) {
   const exerciseId = slot.selected;
   const name = exerciseName(exerciseId);
   const weight = slot.weight[exerciseId];
@@ -96,7 +96,7 @@ export default function ExerciseCard({ slot, slotIndex, currentIndex, dispatch, 
         <BarbellHelper
           weight={weight}
           gym={gym}
-          plates={platesAt(gym)}
+          plates={platesAt(gym, { withoutOwn: withoutOwnPlates })}
           barId={slot.bar?.[exerciseId] ?? null}
           onBar={(barId) => dispatch({ type: 'setBar', slot: slotIndex, barId })}
           onWeight={(w) => dispatch({ type: 'setWeight', slot: slotIndex, weight: w })}

@@ -27,7 +27,7 @@ export default function PlacesScreen() {
           <ListRow key={g.id} onClick={() => navigate(`/settings/places/${g.id}`)} chevron>
             <div className="row-title">{g.name}</div>
             <div className="row-meta">
-              {g.plateSource === 'own' ? 'My own plates' : `${g.plates.length} plate sizes`} · {g.bars.length}{' '}
+              {g.plates.length} plate sizes{g.withOwnPlates ? ' + own plates' : ''} · {g.bars.length}{' '}
               {g.bars.length === 1 ? 'bar' : 'bars'}
               {hasLocation(g) ? ' · location saved' : ''}
             </div>
@@ -38,7 +38,7 @@ export default function PlacesScreen() {
         </ListRow>
       </InsetGroup>
 
-      <InsetGroup footer="If you bring your own plates, set them up once here and choose “My own plates” for the gym.">
+      <InsetGroup footer="If you bring plates of your own, set them up once here. At a gym, turn on “I bring my own plates too” to add them to the gym’s plates.">
         <ListRow onClick={() => navigate('/settings/plates')} chevron>
           <div className="row-title">My own plates</div>
           <div className="row-meta">{ownPlates().length ? `${ownPlates().length} plate sizes` : 'Not set up'}</div>

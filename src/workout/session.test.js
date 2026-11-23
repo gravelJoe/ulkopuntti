@@ -1,0 +1,80 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { loadProgram } from '../test/program.js';
+import { sessionReducer } from './session.js';
+
+vi.mock('../data/repository.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  putProgram: vi.fn(async (p) => p), // echo: the store keeps what it sent
+  cacheProgram: vi.fn(),
+}));
+
+// Bar 20 kg. Gym: one pair of 10s. Own: one pair of 1.25s.
+// Plan "up" from 40 by 2.5 → 42.5: loadable only with own plates (20 + 2×11.25).
+// Without them the most the gym can load is 40.
+const plan = (extra = {}) => ({ action: 'up', base: 40, increase: 2.5, rounded: 42.5, cantLoadMore: false, ...extra });
+
+function session({ weight = 42.5, sets = [false, false] } = {}) {
+  return {
+    workoutId: 'w',
+    place: 'indoor',
+    gymId: 'g',
+    withoutOwnPlates: false,
+    progression: true,
+    slots: [
+      {
+        options: ['bench', 'row'],
+        selected: 'bench',
+        weight: { bench: weight, row: 30 },
+        sets: { bench: sets, row: [false, false] },
+        bar: { bench: 'bar', row: null },
+        plan: { bench: plan(), row: plan({ base: 30, rounded: 30 }) },
+        outcome: { bench: null, row: null },
+      },
+    ],
+  };
+}
+
+const forget = (s) => sessionReducer(s, { type: 'setWithoutOwnPlates', value: true });
+
+beforeEach(() =>
+  loadProgram({
+    exercises: [
+      { id: 'bench', name: 'Bench', place: 'indoor', kind: 'barbell', sets: 2, step: 1, progression: { increase: 2.5 } },
+      { id: 'row', name: 'Row', place: 'indoor', kind: 'machine', sets: 2, step: 5, progression: { increase: 2.5 } },
+    ],
+    ownPlates: [{ weight: 1.25, pairs: 1 }],
+    gyms: [{ id: 'g', name: 'Gym', withOwnPlates: true, plates: [{ weight: 10, pairs: 1 }], bars: [{ id: 'bar', name: 'Olympic', weight: 20 }] }],
+  }),
+);
+
+describe('setWithoutOwnPlates', () => {
+  it('re-rounds a planned weight with only the gym plates', () => {
+    const next = forget(session());
+    expect(next.withoutOwnPlates).toBe(true);
+    expect(next.slots[0].weight.bench).toBe(40);
+    expect(next.slots[0].plan.bench).toMatchObject({ rounded: 40, cantLoadMore: true });
+  });
+
+  it('turning own plates back on restores the planned weight', () => {
+    const back = sessionReducer(forget(session()), { type: 'setWithoutOwnPlates', value: false });
+    expect(back.slots[0].weight.bench).toBe(42.5);
+    expect(back.slots[0].plan.bench).toMatchObject({ rounded: 42.5, cantLoadMore: false });
+  });
+
+  it('keeps a weight the user typed in', () => {
+    expect(forget(session({ weight: 41 })).slots[0].weight.bench).toBe(41);
+  });
+
+  it('leaves an exercise with a set done alone', () => {
+    const next = forget(session({ sets: [true, false] }));
+    expect(next.slots[0].weight.bench).toBe(42.5);
+    expect(next.slots[0].plan.bench.rounded).toBe(42.5);
+  });
+
+  it('leaves machine exercises alone', () => {
+    const before = session();
+    const next = forget(before);
+    expect(next.slots[0].weight.row).toBe(30);
+    expect(next.slots[0].plan.row).toBe(before.slots[0].plan.row);
+  });
+});

@@ -162,7 +162,8 @@ function clean(body) {
       lat,
       lon,
       radius,
-      plateSource: g.plateSource === 'own' ? 'own' : 'gym',
+      autoDetect: g.autoDetect !== false, // false = keep the location, never pick this gym by GPS
+      withOwnPlates: g.withOwnPlates === true, // the user's own plates are added to the gym's
       plates: cleanPlates(g.plates, 'plates'),
       bars,
     };

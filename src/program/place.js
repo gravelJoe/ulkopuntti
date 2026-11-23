@@ -11,7 +11,7 @@
 import { useSyncExternalStore } from 'react';
 import { currentScope } from '../data/repository.js';
 import { distanceMeters, getPosition } from '../utils/geo.js';
-import { hasLocation, indoorGyms, programLoaded, trainingMode } from './store.js';
+import { detectableGyms, indoorGyms, programLoaded, trainingMode } from './store.js';
 
 const key = () => `puntti.place.v1:${currentScope()}`;
 
@@ -90,7 +90,7 @@ async function detect() {
   await programLoaded();
   const mode = trainingMode();
   const gyms = indoorGyms();
-  const locatable = gyms.filter(hasLocation);
+  const locatable = detectableGyms(); // a location, and detection not turned off
 
   if (mode === 'outdoor') {
     set({ place: 'outdoor', source: 'setting', gym: null, gymId: null });

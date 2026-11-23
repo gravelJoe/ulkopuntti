@@ -29,8 +29,8 @@ Default exports, with the route each one is mounted on in `src/App.jsx`:
 | `ExercisesScreen.jsx` | `ExercisesScreen` | `/settings/exercises` | Exercises for one place, sorted by name. The outdoor/indoor tab (`?place=`) only appears in "both" mode or when both places have exercises; otherwise the place follows `trainingMode()`. |
 | `ExerciseEditScreen.jsx` | `ExerciseEditScreen` | `/settings/exercises/:exerciseId` | Create (`'new'`) or edit an exercise: name, sets (1-10), weight step (choices fixed per kind), and its own rest length (or the default). Place can only be chosen for a new exercise in "both" mode; kind (barbell/machine) only for indoor exercises. |
 | `PlacesScreen.jsx` | `PlacesScreen` | `/settings/places` | Indoor gyms list and link to own plates. |
-| `GymEditScreen.jsx` | `GymEditScreen` | `/settings/places/:gymId` | Create (`'new'`) or edit a gym: name, plate source (`gym`/`own`), plates, bars, optional location and detection radius. |
-| `OwnPlatesScreen.jsx` | `OwnPlatesScreen` | `/settings/plates` | Edit the user's own plate set (`program.ownPlates`). |
+| `GymEditScreen.jsx` | `GymEditScreen` | `/settings/places/:gymId` | Create (`'new'`) or edit a gym: name, the gym's plates plus an "I bring my own plates too" switch (`withOwnPlates`), bars, optional location, an automatic-detection switch (`autoDetect`) and the detection radius. |
+| `OwnPlatesScreen.jsx` | `OwnPlatesScreen` | `/settings/plates` | Edit the user's own plate set (`program.ownPlates`), added to the gym's plates at gyms with `withOwnPlates`. |
 
 File-local helpers (not exported): `doneToday` and the module-level
 `autoOpenChecked` flag (`HomeScreen.jsx`); `RestTimerSetting`,

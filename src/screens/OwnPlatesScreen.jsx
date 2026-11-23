@@ -5,7 +5,7 @@ import { getProgram, ownPlates, saveProgram } from '../program/store.js';
 import PlateListEditor from '../components/PlateListEditor.jsx';
 import { LargeTitle, NavBar } from '../components/ui.jsx';
 
-/** The user's own plate set, used at gyms set to "My own plates". */
+/** The user's own plate set, added to the gym's plates at gyms where they bring it. */
 export default function OwnPlatesScreen() {
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -29,7 +29,7 @@ export default function OwnPlatesScreen() {
   return (
     <main className="screen">
       <NavBar backLabel="Back" onBack={() => navigate(-1)} />
-      <LargeTitle title="My own plates" subtitle="Used at every gym where you choose “My own plates”." />
+      <LargeTitle title="My own plates" subtitle="Added to the gym’s plates at every gym where you bring them." />
 
       <section className="inset-group">
         <h2 className="inset-group-header">Plates</h2>

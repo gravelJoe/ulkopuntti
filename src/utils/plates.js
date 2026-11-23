@@ -36,6 +36,21 @@ export function plateColor(weight) {
 
 export const isValidPlateWeight = (w) => w > 0 && w <= 50 && Math.abs(w / UNIT - Math.round(w / UNIT)) < 1e-6;
 
+const MAX_PAIRS = 30; // same cap as the plate editor
+
+/**
+ * Two plate sets in one (e.g. the gym's + the user's own): pairs of the same
+ * weight are added together, capped at 30. Empty entries (pairs <= 0) are dropped.
+ */
+export function combinePlates(a, b) {
+  const pairs = new Map();
+  for (const p of [...a, ...b]) {
+    if (!(p.pairs > 0)) continue;
+    pairs.set(p.weight, Math.min(MAX_PAIRS, (pairs.get(p.weight) ?? 0) + p.pairs));
+  }
+  return [...pairs].map(([weight, n]) => ({ weight, pairs: n }));
+}
+
 /**
  * @param {number} total  target total weight (bar + plates)
  * @param {number} bar    bar weight

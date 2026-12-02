@@ -1,11 +1,11 @@
 // Small shared iOS-style building blocks.
 import { useNavigate } from 'react-router-dom';
 
-export function NavBar({ backLabel = 'Back', backTo = '/', onBack }) {
+export function NavBar({ backLabel = 'Back', backTo = '/', onBack, disabled = false }) {
   const navigate = useNavigate();
   return (
     <div className="navbar">
-      <button className="navbar-back" onClick={onBack ?? (() => navigate(backTo))}>
+      <button className="navbar-back" type="button" disabled={disabled} onClick={onBack ?? (() => navigate(backTo))}>
         <svg viewBox="0 0 13 22" fill="none" aria-hidden="true">
           <path d="M11 2 2 11l9 9" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
         </svg>

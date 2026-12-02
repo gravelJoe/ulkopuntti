@@ -1,3 +1,5 @@
+import { useRef } from 'react';
+import { useModalFocus } from '../hooks/useModalFocus.js';
 import { REST_EXTEND_SECONDS, REST_FAST_FORWARD_SECONDS } from '../config/workouts.js';
 import { formatSeconds, formatWeight } from '../utils/format.js';
 
@@ -12,13 +14,19 @@ const clock = (ms) => formatSeconds(Math.ceil(ms / 1000));
  * endedAgoMs: how late the end was noticed; over 5 s shows "Rest ended m:ss ago".
  * onSkip closes the overlay; when finished, a tap anywhere does too (and stops the tune).
  */
-export default function RestTimerOverlay({ timer, remainingMs, playing, endedAgoMs, onFastForward, onExtend, onSkip }) {
-  if (!timer) return null;
+export default function RestTimerOverlay(props) {
+  return props.timer ? <Overlay {...props} /> : null;
+}
+
+function Overlay({ timer, remainingMs, playing, endedAgoMs, onFastForward, onExtend, onSkip }) {
+  const ref = useRef(null);
+  useModalFocus(ref);
   const { info, finished, durationMs } = timer;
   const fraction = finished ? 0 : remainingMs / durationMs;
 
   return (
     <div
+      ref={ref}
       className={`rest-overlay${finished ? ' is-finished' : ''}`}
       role="dialog"
       aria-modal="true"

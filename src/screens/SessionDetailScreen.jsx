@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { exerciseName, getWorkout } from '../program/store.js';
-import { deleteSession, isGuest, listSessions, saveSession } from '../data/repository.js';
+import { deleteSession, isGuest, saveSession } from '../data/repository.js';
+import { useSessions } from '../hooks/useSessions.js';
 import { formatDuration, formatLongDate, formatTime, formatWeight, formatWeightChange } from '../utils/format.js';
 import { useConfirm } from '../components/ConfirmDialog.jsx';
 import { InsetGroup, LargeTitle, ListRow, NavBar, SegmentedControl } from '../components/ui.jsx';
@@ -17,44 +18,32 @@ export default function SessionDetailScreen() {
   const navigate = useNavigate();
   const confirm = useConfirm();
   const justFinished = useLocation().state?.justFinished;
-  const [data, setData] = useState(undefined); // undefined = loading, null = not found
-  const [error, setError] = useState('');
+  const { sessions: all, loading, error } = useSessions();
+  const [pending, setPending] = useState(null); // result change being saved: shown right away
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
 
-  useEffect(() => {
-    let alive = true;
-    listSessions().then((all) => {
-      if (!alive) return;
-      const i = all.findIndex((s) => s.id === sessionId);
-      if (i < 0) return setData(null);
-      // Sessions are newest first, so everything after i is older.
-      // Entries with no set done (e.g. a Go down without lifting) aren't a weight.
-      const older = all.slice(i + 1);
-      const lifted = (e, exerciseId) => e.exerciseId === exerciseId && e.sets.some(Boolean);
-      const previousWeight = (exerciseId) =>
-        older.find((s) => s.exercises.some((e) => lifted(e, exerciseId)))?.exercises.find((e) => lifted(e, exerciseId))
-          .weight;
-      setData({ session: all[i], previousWeight });
-    }, (err) => alive && setError(err.message));
-    return () => {
-      alive = false;
-    };
-  }, [sessionId]);
-
-  if (data === null) return <Navigate to="/history" replace />;
-  if (error)
+  if (loading) return <main className="screen" />;
+  const i = all ? all.findIndex((s) => s.id === sessionId) : -1;
+  if (all && i < 0) return <Navigate to="/history" replace />;
+  if (!all)
     return (
       <main className="screen">
         <NavBar backLabel="History" backTo="/history" />
         <InsetGroup>
-          <div className="list-row empty-state">{error}</div>
+          <div className="list-row empty-state">{error || 'No connection. Check your internet and try again.'}</div>
         </InsetGroup>
       </main>
     );
-  if (!data) return <main className="screen" />;
 
-  const { session, previousWeight } = data;
+  // Sessions are newest first, so everything after i is older.
+  // Entries with no set done (e.g. a Go down without lifting) aren't a weight.
+  const older = all.slice(i + 1);
+  const lifted = (e, exerciseId) => e.exerciseId === exerciseId && e.sets.some(Boolean);
+  const previousWeight = (exerciseId) =>
+    older.find((s) => s.exercises.some((e) => lifted(e, exerciseId)))?.exercises.find((e) => lifted(e, exerciseId))
+      .weight;
+  const session = pending?.id === sessionId ? pending : all[i];
   const workoutName = getWorkout(session.workoutId)?.name ?? session.workoutId;
   // Indoor workouts of logged-in users: the result of each exercise can be changed.
   const editable = session.place === 'indoor' && !isGuest();
@@ -65,20 +54,20 @@ export default function SessionDetailScreen() {
    * week and place in the list; the server updates it in place.
    */
   async function changeOutcome(exerciseId, outcome) {
-    const before = session;
+    if (saving) return;
     const updated = {
       ...session,
       exercises: session.exercises.map((e) => (e.exerciseId === exerciseId ? { ...e, outcome } : e)),
     };
-    setData((d) => ({ ...d, session: updated }));
+    setPending(updated);
     setSaving(true);
     setSaveError('');
     try {
-      await saveSession(updated);
+      await saveSession(updated); // updates the cached list (and this phone's copy)
     } catch (err) {
-      setData((d) => ({ ...d, session: before }));
       setSaveError(`Couldn't save the result: ${err.message}`);
     } finally {
+      setPending(null);
       setSaving(false);
     }
   }

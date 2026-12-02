@@ -18,8 +18,9 @@
 //   Indoor exercises may carry progression: { increase, anchor?: { weight, at } }
 // "Deleting" archives, so History can still show old names.
 
-import { useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { DateTime } from 'luxon';
+import { MutationObserver } from '@tanstack/react-query';
 import {
   HOLD_WEEKS_DEFAULT,
   INCREASE_DEFAULT,
@@ -29,7 +30,8 @@ import {
   exercises as templateExercises,
   workouts as templateWorkouts,
 } from '../config/workouts.js';
-import { cacheProgram, currentScope, fetchProgram, loadCachedProgram, putProgram } from '../data/repository.js';
+import { cacheProgram, currentAccount, currentScope, loadCachedProgram } from '../data/repository.js';
+import { programKey, queryClient } from '../data/queryClient.js';
 import { DEFAULT_TUNE } from '../utils/tunes.js';
 import { combinePlates } from '../utils/plates.js';
 
@@ -97,10 +99,17 @@ function normalize(next) {
       } else if (placeOf.has(id)) {
         const orig = exercises.find((e) => e.id === id);
         const { progression: _p, ...rest } = orig; // a copy starts without progression
-        const copy = { ...rest, id: `${id}_${place}`.slice(0, 40), place };
-        if (!placeOf.has(copy.id)) exercises = [...exercises, copy];
-        placeOf.set(copy.id, place);
-        remap.set(`${place}:${id}`, copy.id);
+        // Reuse an earlier copy only if it is still a usable copy at this place;
+        // an archived or moved one gets a fresh id instead.
+        const base = `${id}_${place}`.slice(0, 40);
+        const earlier = exercises.find((e) => e.id === base);
+        let copyId = base;
+        if (earlier && (earlier.place !== place || earlier.archived)) {
+          for (let n = 2; placeOf.has(copyId); n++) copyId = `${base.slice(0, 40 - String(n).length - 1)}_${n}`;
+        }
+        if (!placeOf.has(copyId)) exercises = [...exercises, { ...rest, id: copyId, place }];
+        placeOf.set(copyId, place);
+        remap.set(`${place}:${id}`, copyId);
       }
     }
   }
@@ -139,19 +148,32 @@ function normalize(next) {
 }
 
 // ── State ────────────────────────────────────────────────────
+// The program lives in the query cache under ['program', scope]. `program`
+// mirrors the current account's entry, so the getters below stay synchronous
+// (session.js and place.js call them outside React).
 
 let program;
 let exerciseById;
 let workoutById;
 const listeners = new Set();
 
-function setLocal(next) {
-  program = normalize(next);
+function show(next) {
+  if (next === program) return;
+  program = next;
   exerciseById = new Map(program.exercises.map((e) => [e.id, e]));
   workoutById = new Map(program.workouts.map((w) => [w.id, w]));
   listeners.forEach((fn) => fn());
 }
-setLocal(defaultProgram());
+show(normalize(defaultProgram()));
+
+function syncFromCache() {
+  show(queryClient.getQueryData(programKey(currentScope())) ?? normalize(defaultProgram()));
+}
+
+queryClient.getQueryCache().subscribe((event) => {
+  const [kind, scope] = event.query.queryKey;
+  if (kind === 'program' && scope === currentScope()) syncFromCache();
+});
 
 export const getProgram = () => program;
 
@@ -233,24 +255,48 @@ export const newId = (prefix) => `${prefix}_${Date.now().toString(36)}${Math.ran
 
 // ── Loading & saving ─────────────────────────────────────────
 
+const revision = new Map(); // scope → program saves started (a fetch older than a save is dropped)
+const confirmed = new Map(); // scope → last program the server sent or accepted (rollback target)
+const rev = (scope) => revision.get(scope) ?? 0;
+
+/** Put this phone's copy (or the default) in the cache, unless the account already has data. */
+function seedProgram(scope) {
+  const key = programKey(scope);
+  if (queryClient.getQueryData(key) !== undefined) return;
+  const data = normalize(loadCachedProgram(scope) ?? defaultProgram());
+  queryClient.setQueryData(key, data, { updatedAt: 0 });
+  confirmed.set(scope, data);
+}
+
+function programQuery({ adapter, scope }) {
+  return {
+    queryKey: programKey(scope),
+    queryFn: async () => {
+      const started = rev(scope);
+      const remote = await adapter.getProgram();
+      const current = queryClient.getQueryData(programKey(scope)) ?? normalize(defaultProgram());
+      // A save started while this was loading: what it shows is newer than this response.
+      if (rev(scope) !== started) return current;
+      if (!remote) return current; // not saved on the server yet: keep the copy / default
+      const tidy = normalize(remote);
+      confirmed.set(scope, tidy);
+      cacheProgram(tidy, scope);
+      return tidy;
+    },
+  };
+}
+
 let loading = Promise.resolve();
 
-/** Called when the account changes (and on app start). */
+/** Called when the account changes (and on app start), and when Settings opens. */
 export function refreshProgram() {
-  const scope = currentScope();
-  setLocal(loadCachedProgram() ?? defaultProgram());
-  loading = (async () => {
-    try {
-      const remote = await fetchProgram();
-      if (currentScope() !== scope) return; // logged in/out meanwhile
-      if (remote) {
-        setLocal(remote);
-        cacheProgram(remote);
-      }
-    } catch {
-      /* offline — keep the cached copy */
-    }
-  })();
+  const account = currentAccount();
+  seedProgram(account.scope);
+  syncFromCache();
+  loading = queryClient.fetchQuery({ ...programQuery(account), staleTime: 0 }).then(
+    () => {},
+    () => {}, // offline — keep the cached copy
+  );
   return loading;
 }
 
@@ -259,18 +305,53 @@ export function programLoaded(ms = 3000) {
   return Promise.race([loading, new Promise((resolve) => setTimeout(resolve, ms))]);
 }
 
-/** Save a whole new program. Shows the change immediately; rolls back on error. */
-export async function saveProgram(next) {
-  const previous = program;
+/**
+ * false until the program has loaded from the server (or programLoaded gave
+ * up). Editors wait for it so a stale copy can't overwrite a newer one.
+ */
+export function useProgramReady() {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    programLoaded().then(() => alive && setReady(true));
+    return () => {
+      alive = false;
+    };
+  }, []);
+  return ready;
+}
+
+/**
+ * Save a whole new program. Shows the change immediately. Saves of one
+ * account run one after another (mutation scope), and a failed save rolls
+ * back to the last program the server confirmed. Nothing is written to
+ * another account if the user logs out or switches account meanwhile.
+ */
+export function saveProgram(next) {
+  const { adapter, scope } = currentAccount();
+  const key = programKey(scope);
   const tidy = normalize(next); // send the same tidied-up shape the app shows
-  setLocal(tidy);
-  try {
-    const saved = await putProgram(tidy);
-    setLocal(saved);
-    cacheProgram(saved);
-    return saved;
-  } catch (err) {
-    setLocal(previous);
-    throw err;
-  }
+  const othersPending = () => queryClient.isMutating({ mutationKey: key }) > 1;
+  const sameAccount = () => currentScope() === scope;
+  return new MutationObserver(queryClient, {
+    mutationKey: key,
+    scope: { id: `program:${scope}` },
+    mutationFn: () => adapter.saveProgram(tidy),
+    onMutate: () => {
+      revision.set(scope, rev(scope) + 1);
+      if (!confirmed.has(scope)) confirmed.set(scope, queryClient.getQueryData(key));
+      queryClient.setQueryData(key, tidy);
+    },
+    onSuccess: (saved) => {
+      const data = normalize(saved);
+      confirmed.set(scope, data);
+      if (!sameAccount()) return;
+      cacheProgram(data, scope);
+      // A later save still waiting keeps showing its own, newer change.
+      if (!othersPending()) queryClient.setQueryData(key, data);
+    },
+    onError: () => {
+      if (sameAccount() && !othersPending() && confirmed.get(scope)) queryClient.setQueryData(key, confirmed.get(scope));
+    },
+  }).mutate();
 }

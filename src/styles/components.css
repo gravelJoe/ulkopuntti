@@ -15,6 +15,18 @@
   font-size: 17px;
   font-weight: 500;
 }
+.navbar-back:disabled {
+  opacity: 0.4;
+}
+
+/* Groups controls only to disable them together (e.g. while saving). */
+.plain-fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
 .navbar-back svg {
   width: 13px;
   height: 22px;

@@ -50,4 +50,4 @@ Small helpers used by the frontend: the rest alarm player and its tunes, date, t
 
 ## Verification
 
-- No automated tests. Run: `npm run build` to check the frontend compiles.
+- `npm test`: `plates.test.js` (`combinePlates`, `solvePlates`, `loadable*`, `isUsableCtx`).

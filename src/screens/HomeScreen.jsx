@@ -2,8 +2,17 @@ import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { activeWorkoutsAt, getWorkout, slotSummary, trainingMode, workoutBadge, workoutForDay } from '../program/store.js';
 import { detectPlaceOnLaunch, usePlace } from '../program/place.js';
-import { clearDraft, getLastSessionDates, isGuest, loadDraft, markFinishedToday, wasFinishedToday } from '../data/repository.js';
+import {
+  clearDraft,
+  getSessionHistory,
+  isGuest,
+  lastSessionDatesFrom,
+  loadDraft,
+  markFinishedToday,
+  wasFinishedToday,
+} from '../data/repository.js';
 import { useAuth } from '../hooks/useAuth.js';
+import { useSessions } from '../hooks/useSessions.js';
 import { hasProgress, progress } from '../workout/session.js';
 import { formatRelativeDate, formatTime, isToday } from '../utils/format.js';
 import { useConfirm } from '../components/ConfirmDialog.jsx';
@@ -25,7 +34,10 @@ async function doneToday(workoutId) {
   if (wasFinishedToday(workoutId)) return true;
   if (isGuest()) return false;
   const timeout = new Promise((resolve) => setTimeout(() => resolve(null), 1500));
-  const dates = await Promise.race([getLastSessionDates().catch(() => null), timeout]);
+  const history = getSessionHistory().then(({ sessions, offline, error }) =>
+    offline || error ? null : lastSessionDatesFrom(sessions),
+  );
+  const dates = await Promise.race([history, timeout]);
   if (dates && isToday(dates[workoutId])) {
     markFinishedToday(workoutId);
     return true;
@@ -37,7 +49,8 @@ export default function HomeScreen() {
   const navigate = useNavigate();
   const confirm = useConfirm();
   const { user } = useAuth();
-  const [lastDates, setLastDates] = useState({});
+  const { sessions } = useSessions();
+  const lastDates = lastSessionDatesFrom(sessions);
   const [draft, setDraft] = useState(null);
   const placeState = usePlace();
   // Outdoor-only / indoor-only users: no waiting for detection.
@@ -69,9 +82,6 @@ export default function HomeScreen() {
       // Only offer to resume if something was actually done (a set or a result).
       const active = d && getWorkout(d.workoutId) && hasProgress(d) ? d : null;
       setDraft(active);
-      getLastSessionDates()
-        .catch(() => ({}))
-        .then((dates) => alive && setLastDates(dates));
 
       // Open today's workout for where we are (indoor/outdoor). Not if it's
       // already done today, or if a different workout is in progress.
@@ -97,6 +107,7 @@ export default function HomeScreen() {
   const unsaved = draft?.place === 'indoor' && draftProgress.total > 0 && draftProgress.done === draftProgress.total;
 
   async function startWorkout(id) {
+    autoOpenChecked = true; // before any dialog: the auto-open must not navigate behind it
     if (draft && draft.workoutId !== id) {
       const ok = await confirm({
         title: `Discard ${draftWorkout.name}?`,
@@ -111,6 +122,7 @@ export default function HomeScreen() {
   }
 
   async function discardDraft() {
+    autoOpenChecked = true; // before the dialog: the auto-open must not open this workout behind it
     const ok = await confirm({
       title: `Discard ${draftWorkout.name}?`,
       message: "The workout in progress won't be saved.",
@@ -118,7 +130,6 @@ export default function HomeScreen() {
       destructive: true,
     });
     if (!ok) return;
-    autoOpenChecked = true;
     await clearDraft();
     setDraft(null);
   }

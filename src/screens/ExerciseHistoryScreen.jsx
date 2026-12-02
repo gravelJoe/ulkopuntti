@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
-import { Navigate, useNavigate, useParams } from 'react-router-dom';
+import { useState } from 'react';
+import { Navigate, useParams } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth.js';
-import { getSessionHistory } from '../data/repository.js';
+import { historyFooter, useSessions } from '../hooks/useSessions.js';
+import { useGoBack } from '../hooks/useGoBack.js';
 import { getExercise, getGym, getProgram, holdWeeks, progressionOf, saveProgram, useProgram } from '../program/store.js';
 import { describeEffect, isHeldWeek, showsHold, weeklyHistory } from '../workout/progression.js';
 import { planNextTime } from '../workout/session.js';
@@ -12,7 +13,11 @@ import { LOCALE, nowISO } from '../utils/dates.js';
 import { InsetGroup, LargeTitle, ListRow, NavBar } from '../components/ui.jsx';
 
 export const RESULT_LABEL = { success: 'Go up', neutral: 'Repeat', fail: 'Go down' };
-const parseKg = (text) => Number(String(text).replace(',', '.').trim());
+/** Kg typed by the user; NaN for blank text (Number('') would be 0). */
+export const parseKg = (text) => {
+  const t = String(text).replace(',', '.').trim();
+  return t === '' ? NaN : Number(t);
+};
 const weekLabel = (key) =>
   `Week of ${DateTime.fromISO(key).toLocaleString({ day: 'numeric', month: 'short' }, { locale: LOCALE })}`;
 
@@ -48,33 +53,23 @@ function upcomingText(plan, gymName) {
  */
 export default function ExerciseHistoryScreen() {
   const { exerciseId } = useParams();
-  const navigate = useNavigate();
+  const { navigate, goBack } = useGoBack('/history?view=exercise');
   const { user } = useAuth();
   useProgram(); // re-render when the program (e.g. a planned weight) changes
-  const [data, setData] = useState(undefined); // undefined = loading
+  const { sessions: all, loading, offline, error: loadError } = useSessions();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const exercise = getExercise(exerciseId);
 
-  useEffect(() => {
-    let alive = true;
-    getSessionHistory().then(({ sessions, offline }) => {
-      if (alive) setData({ sessions: sessions ? sessions.filter((s) => s.place === 'indoor') : null, offline });
-    });
-    return () => {
-      alive = false;
-    };
-  }, []);
-
   if (!user) return <Navigate to="/history" replace />;
   if (!exercise || exercise.place !== 'indoor') return <Navigate to="/history?view=exercise" replace />;
 
-  const back = <NavBar backLabel="Back" onBack={() => navigate(-1)} />;
-  if (data === undefined) return <main className="screen">{back}</main>;
+  const back = <NavBar backLabel="Back" onBack={goBack} />;
+  if (loading) return <main className="screen">{back}</main>;
 
-  const { sessions, offline } = data;
+  const sessions = all ? all.filter((s) => s.place === 'indoor') : null;
   if (sessions === null)
     return (
       <main className="screen">
@@ -103,6 +98,7 @@ export default function ExerciseHistoryScreen() {
   }
 
   async function saveAnchor() {
+    if (busy) return;
     const weight = parseKg(draft);
     if (!(weight >= 0 && weight <= 999)) return setError('Enter a weight from 0 to 999 kg');
     const program = getProgram();
@@ -140,7 +136,7 @@ export default function ExerciseHistoryScreen() {
         </p>
       )}
 
-      <InsetGroup footer={offline ? 'Offline: showing the history saved on this phone.' : 'Tap Next week to change the planned weight.'}>
+      <InsetGroup footer={historyFooter(offline, loadError) ?? 'Tap Next week to change the planned weight.'}>
         {next && editing && (
           <ListRow className="row-upcoming">
             <div className="row-title">Planned weight for next week</div>

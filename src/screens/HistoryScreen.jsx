@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { activeExercisesAt, exerciseName, getWorkout, workoutBadge } from '../program/store.js';
-import { getSessionHistory, listSessions } from '../data/repository.js';
 import { useAuth } from '../hooks/useAuth.js';
+import { historyFooter, useSessions } from '../hooks/useSessions.js';
 import { formatDuration, formatRelativeDate, formatWeight } from '../utils/format.js';
 import { InsetGroup, LargeTitle, ListRow, NavBar, SegmentedControl } from '../components/ui.jsx';
 import { RESULT_LABEL } from './ExerciseHistoryScreen.jsx';
@@ -15,19 +14,10 @@ const VIEWS = [
 /** Indoor exercises with their latest weight and result. Works offline from the saved history. */
 function ByExercise() {
   const navigate = useNavigate();
-  const [data, setData] = useState(undefined); // undefined = loading
+  const { sessions: all, loading, offline, error } = useSessions();
 
-  useEffect(() => {
-    let alive = true;
-    getSessionHistory().then(({ sessions, offline }) => {
-      if (alive) setData({ sessions: sessions ? sessions.filter((s) => s.place === 'indoor') : null, offline });
-    });
-    return () => {
-      alive = false;
-    };
-  }, []);
-
-  if (data === undefined) return null;
+  if (loading) return null;
+  const data = { sessions: all ? all.filter((s) => s.place === 'indoor') : null };
   if (data.sessions === null)
     return (
       <InsetGroup>
@@ -37,7 +27,7 @@ function ByExercise() {
 
   const exercises = activeExercisesAt('indoor');
   return (
-    <InsetGroup footer={data.offline ? 'Offline: showing the history saved on this phone.' : 'Weekly history and the plan for next time.'}>
+    <InsetGroup footer={historyFooter(offline, error) ?? 'Weekly history and the plan for next time.'}>
       {exercises.length === 0 && <div className="list-row empty-state">No indoor exercises yet.</div>}
       {exercises.map((ex) => {
         // Latest session with this exercise (newest first): a set done or a result.
@@ -72,18 +62,11 @@ export default function HistoryScreen() {
   const { user } = useAuth();
   const [params, setParams] = useSearchParams();
   const view = params.get('view') === 'exercise' ? 'exercise' : 'workout';
-  const [sessions, setSessions] = useState(null);
-  const [error, setError] = useState('');
-
-  const load = useCallback(() => {
-    setError('');
-    return listSessions().then(setSessions, (err) => setError(err.message));
-  }, []);
-
-  // By workout loads the list from the server (only when that view is open).
-  useEffect(() => {
-    if (user && view === 'workout') load();
-  }, [user, view, load]);
+  // By workout: the same cached list, refetched when this view opens.
+  const { sessions, offline, error: loadError, refetch } = useSessions({ enabled: view === 'workout' });
+  // With a copy on the phone, show it (with a footer) instead of an error.
+  const error = sessions ? '' : offline ? 'No connection. Check your internet and try again.' : loadError;
+  const footer = sessions ? historyFooter(offline, loadError) : null;
 
   return (
     <main className="screen">
@@ -115,7 +98,7 @@ export default function HistoryScreen() {
       {user && view === 'workout' && error && (
         <InsetGroup>
           <div className="list-row empty-state">{error}</div>
-          <ListRow onClick={load}>
+          <ListRow onClick={() => refetch()}>
             <div className="row-action">Try again</div>
           </ListRow>
         </InsetGroup>
@@ -128,7 +111,7 @@ export default function HistoryScreen() {
       )}
 
       {user && view === 'workout' && !error && sessions?.length > 0 && (
-        <InsetGroup>
+        <InsetGroup footer={footer}>
           {sessions.map((s) => {
             const setsDone = s.exercises.reduce((n, ex) => n + ex.sets.filter(Boolean).length, 0);
             const setsTotal = s.exercises.reduce((n, ex) => n + ex.sets.length, 0);

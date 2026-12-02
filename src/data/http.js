@@ -44,7 +44,8 @@ export async function apiFetch(path, { method = 'GET', body, auth = true } = {})
   const data = await res.json().catch(() => ({}));
 
   if (!res.ok) {
-    if (res.status === 401 && token) onUnauthorized();
+    // Pass the token: a late 401 for an older login must not log out a newer one.
+    if (res.status === 401 && token) onUnauthorized(token);
     throw new ApiError(data.error ?? `Something went wrong (${res.status})`, res.status);
   }
   return data;

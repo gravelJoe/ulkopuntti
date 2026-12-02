@@ -22,6 +22,7 @@ import { formatSeconds, formatWeight } from '../utils/format.js';
 import { isUsableCtx, isValidPlateWeight, loadableAtLeast, loadableNearest } from '../utils/plates.js';
 import { planFor } from '../workout/progression.js';
 import { useConfirm } from '../components/ConfirmDialog.jsx';
+import { useLeaveGuard } from '../hooks/useLeaveGuard.js';
 import { InsetGroup, LargeTitle, ListRow, NavBar, SegmentedControl } from '../components/ui.jsx';
 import RestStepper from '../components/RestStepper.jsx';
 
@@ -77,6 +78,9 @@ export default function ExerciseEditScreen() {
   const [base, setBase] = useState(null); // planned base for the jump note; null = loading
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const formState = () => JSON.stringify({ place, kind, name, sets, step, restSeconds, increaseText });
+  const [initial] = useState(formState);
+  const guard = useLeaveGuard(formState() !== initial);
 
   // The jump note measures from this exercise's current plan.
   useEffect(() => {
@@ -166,7 +170,7 @@ export default function ExerciseEditScreen() {
 
   return (
     <main className="screen">
-      <NavBar backLabel="Exercises" backTo={`/settings/exercises?place=${place}`} />
+      <NavBar backLabel="Exercises" onBack={() => guard(() => navigate(`/settings/exercises?place=${place}`))} />
       <LargeTitle title={isNew ? 'New exercise' : existing.name} />
 
       <form onSubmit={handleSave} noValidate>

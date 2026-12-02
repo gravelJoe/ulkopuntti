@@ -24,6 +24,7 @@ const mapOptions = (options, fn) => Object.fromEntries(options.map((id) => [id, 
  * In-progress shape:
  * {
  *   workoutId, startedAt,
+ *   saveId,               // id of the saved session: the same on every save attempt
  *   slots: [{
  *     options: ['multifit', 'row'],      // one entry for fixed exercises
  *     selected: 'multifit',
@@ -87,7 +88,10 @@ export function planNextTime(exerciseId, indoorHistory, gymId, lastBar, { offlin
 /** gymId: indoor gym (weights, bars and plates are per gym); null outdoors or if unknown. */
 export async function createSession(workout, gymId = null) {
   const place = workout.place ?? 'outdoor';
-  const { sessions, offline } = await getSessionHistory();
+  const history = await getSessionHistory();
+  const { sessions } = history;
+  // A server error is treated like offline: plans come from this phone's copy.
+  const offline = history.offline || Boolean(history.error);
   const found = lastWeightsFrom(sessions, place, place === 'indoor' ? gymId : null);
   const last = (id) => found[id]?.weight ?? null;
   const gym = place === 'indoor' ? getGym(gymId) : null;
@@ -103,6 +107,7 @@ export async function createSession(workout, gymId = null) {
     gymId: place === 'indoor' ? gymId : null,
     withoutOwnPlates: false,
     startedAt: nowISO(),
+    saveId: newId(), // the saved session's id (same on every save attempt)
     progression,
     slots: workout.slots.map((slot) => {
       const options = slotOptions(slot);
@@ -135,7 +140,8 @@ function updateSlot(state, slotIndex, fn) {
 export function sessionReducer(state, action) {
   switch (action.type) {
     case 'load':
-      return action.session;
+      // Older drafts have no saveId: give them one now, so every save of this workout uses it.
+      return action.session && !action.session.saveId ? { ...action.session, saveId: newId() } : action.session;
 
     case 'select':
       return updateSlot(state, action.slot, (slot) => ({ ...slot, selected: action.exerciseId }));
@@ -196,10 +202,14 @@ export function sessionReducer(state, action) {
         const sets = slot.sets[id].map((done, i) => (i === action.index ? !done : done));
         const next = { ...slot, sets: { ...slot.sets, [id]: sets } };
         // All sets done and no result chosen yet → Go up, or Keep in a held week
-        // (it can still be changed). Un-ticking a set leaves the result as it is.
+        // (it can still be changed). Un-ticking a set leaves the result as it
+        // is, except that with no set left done only a Go down stays: a Go up
+        // or Repeat for a weight that wasn't lifted must not move next week.
         if (isProgressive(state) && sets.every(Boolean) && !slot.outcome?.[id]) {
           const held = isHeldWeek(slot.plan?.[id]?.holdWeek, slot.plan?.[id]?.holdWeeks);
           next.outcome = { ...(slot.outcome ?? {}), [id]: held ? 'neutral' : 'success' };
+        } else if (!sets.some(Boolean) && slot.outcome?.[id] && slot.outcome[id] !== 'fail') {
+          next.outcome = { ...slot.outcome, [id]: null };
         }
         return next;
       });
@@ -253,14 +263,17 @@ function newId() {
 
 /**
  * The saved shape:
- * { id, workoutId, startedAt, finishedAt,
+ * { id, workoutId, place, gymId, startedAt, finishedAt,
  *   exercises: [{ exerciseId, weight, sets: [true, true, …], bar?, outcome? }] }
  * Exercises with no sets done are left out (so they don't affect prefill),
- * unless a result was chosen (e.g. Go down without lifting it once).
+ * except a Go down without lifting it once (the only result that counts
+ * without a set). The id is the session's saveId when it has one, so saving
+ * the same workout again (a retry, or a re-tick during a slow save) updates
+ * the same entry instead of adding a second one.
  */
 export function toSavedSession(state) {
   return {
-    id: newId(),
+    id: state.saveId ?? newId(),
     workoutId: state.workoutId,
     place: state.place ?? 'outdoor',
     gymId: state.gymId ?? null,
@@ -281,6 +294,6 @@ export function toSavedSession(state) {
           ...(outcome ? { outcome } : {}),
         };
       })
-      .filter((ex) => ex.sets.some(Boolean) || ex.outcome),
+      .filter((ex) => ex.sets.some(Boolean) || ex.outcome === 'fail'),
   };
 }

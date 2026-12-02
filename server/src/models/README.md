@@ -5,7 +5,7 @@ Mongoose schemas and models for the MongoDB collections. Each model's `toJSON` t
 
 ## Interface
 - `User`, `USERNAME_PATTERN` (`User.js`)
-  - Fields: `username` (required, unique, lowercase, trimmed, must match `/^[a-z0-9_.-]{3,20}$/`) and `passwordHash` (required). Has timestamps.
+  - Fields: `username` (required, unique, lowercase, trimmed, must match `/^[a-z0-9_.-]{3,20}$/`), `passwordHash` (required) and `tokenVersion` (default 0; in every token, raised by a password change or reset). Has timestamps.
   - `toJSON` returns `{ id, username }`, so `passwordHash` is never serialized.
 - `Program` (`Program.js`): one document per user.
   - Fields: `userId` (ref `User`, required, unique), plus `exercises`, `workouts`, `gyms` and `ownPlates` stored as `[Mixed]` with default `[]`.
@@ -16,7 +16,7 @@ Mongoose schemas and models for the MongoDB collections. Each model's `toJSON` t
 - `Workout` (`Workout.js`): a completed workout session.
   - Fields: `userId`, `clientId` (max 64) and `workoutId` (max 40), all required; `place` (`'outdoor' | 'indoor'`, default `'outdoor'`), `gymId` (max 40, default `null`), `startedAt` and `finishedAt` (both required), and `exercises`. Has timestamps.
   - Each entry in `exercises` has `exerciseId` (required, max 40), `weight` (required, 0–999), `sets` (required, an array of 1–20 `Boolean`) and an optional `bar { name (max 30), weight (0–100) }`.
-  - `toJSON` returns `{ id: clientId, workoutId, place, gymId, startedAt, finishedAt, exercises }`, with the dates as ISO strings.
+  - `toJSON` returns `{ id: clientId, workoutId, place, gymId, startedAt, finishedAt, exercises }`, with the dates as ISO strings (`null` if missing, so one bad document can't break the list).
 
 ## Invariants
 - Usernames are stored lowercase, so login is case-insensitive.

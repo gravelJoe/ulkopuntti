@@ -1,12 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadProgram } from '../test/program.js';
-import { sessionReducer } from './session.js';
-
-vi.mock('../data/repository.js', async (importOriginal) => ({
-  ...(await importOriginal()),
-  putProgram: vi.fn(async (p) => p), // echo: the store keeps what it sent
-  cacheProgram: vi.fn(),
-}));
+import { sessionReducer, toSavedSession } from './session.js';
 
 // Bar 20 kg. Gym: one pair of 10s. Own: one pair of 1.25s.
 // Plan "up" from 40 by 2.5 → 42.5: loadable only with own plates (20 + 2×11.25).
@@ -88,5 +82,48 @@ describe('setWithoutOwnPlates', () => {
     const next = forget(before);
     expect(next.slots[0].weight.row).toBe(30);
     expect(next.slots[0].plan.row).toBe(before.slots[0].plan.row);
+  });
+});
+
+describe('toggleSet: results without a set done', () => {
+  const tick = (s, index) => sessionReducer(s, { type: 'toggleSet', slot: 0, index });
+  const outcomeOf = (s) => s.slots[0].outcome.bench;
+
+  it('ticking every set chooses Go up; un-ticking them all clears it again', () => {
+    let s = tick(tick(session(), 0), 1);
+    expect(outcomeOf(s)).toBe('success');
+    s = tick(tick(s, 0), 1);
+    expect(outcomeOf(s)).toBeNull();
+  });
+
+  it('un-ticking one set keeps the result', () => {
+    const s = tick(tick(tick(session(), 0), 1), 0);
+    expect(outcomeOf(s)).toBe('success');
+  });
+
+  it('a Go down stays with no set done', () => {
+    let s = sessionReducer(session({ sets: [true, false] }), { type: 'setOutcome', slot: 0, outcome: 'fail' });
+    expect(outcomeOf(s)).toBe('fail');
+    s = tick(s, 0);
+    expect(outcomeOf(s)).toBe('fail');
+  });
+});
+
+describe('toSavedSession', () => {
+  const withSaveId = () => sessionReducer(null, { type: 'load', session: session({ sets: [true, true] }) });
+
+  it('uses the same id every time the same workout is saved', () => {
+    const s = withSaveId();
+    expect(s.saveId).toBeTruthy();
+    expect(toSavedSession(s).id).toBe(s.saveId);
+    expect(toSavedSession(s).id).toBe(toSavedSession(s).id);
+  });
+
+  it('keeps a zero-set exercise only when it is a Go down', () => {
+    const base = session();
+    const withOutcome = (value) => ({ ...base, slots: [{ ...base.slots[0], outcome: { bench: value, row: null } }] });
+    expect(toSavedSession(withOutcome('fail')).exercises).toHaveLength(1);
+    expect(toSavedSession(withOutcome('success')).exercises).toHaveLength(0);
+    expect(toSavedSession(withOutcome('neutral')).exercises).toHaveLength(0);
   });
 });

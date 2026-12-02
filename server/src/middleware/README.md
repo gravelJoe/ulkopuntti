@@ -4,8 +4,8 @@
 Express middleware for JWT authentication. Issues session tokens after login and guards protected routes in [routes](../routes/README.md).
 
 ## Interface
-- `signToken(user)` (`auth.js`): returns a JWT signed with `process.env.JWT_SECRET`. The payload is `{ sub: String(user._id) }` and `expiresIn` is `TOKEN_LIFETIME` (`'30d'`).
-- `requireAuth(req, res, next)` (`auth.js`): expects `Authorization: Bearer <token>`. On success it sets `req.userId` to the token's `sub` and calls `next()`.
+- `signToken(user)` (`auth.js`): returns a JWT signed with `process.env.JWT_SECRET`. The payload is `{ sub: String(user._id), v: user.tokenVersion }` and `expiresIn` is `TOKEN_LIFETIME` (`'30d'`).
+- `requireAuth(req, res, next)` (`auth.js`, async): expects `Authorization: Bearer <token>`. It also loads the user (one `findById` per request): the account must still exist and the token's `v` must equal the user's `tokenVersion` (a token without `v` counts as 0). On success it sets `req.userId` to the token's `sub` and calls `next()`. A password change or reset raises `tokenVersion`, so every older token stops working.
 
 ## Invariants
 - A missing header, or one that is not a `Bearer` header, returns `401 { error: 'Not logged in' }`.

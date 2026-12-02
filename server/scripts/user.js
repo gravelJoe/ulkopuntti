@@ -92,6 +92,7 @@ async function main() {
   const passwordHash = await bcrypt.hash(password, 10);
   if (existing) {
     existing.passwordHash = passwordHash;
+    existing.tokenVersion = (existing.tokenVersion ?? 0) + 1; // logs out every device
     await existing.save();
     console.log(`Updated password for ${username}.`);
   } else {

@@ -7,6 +7,7 @@ import { getPosition } from '../utils/geo.js';
 import { DEFAULT_BARS } from '../utils/plates.js';
 import { formatWeight } from '../utils/format.js';
 import { useConfirm } from '../components/ConfirmDialog.jsx';
+import { useLeaveGuard } from '../hooks/useLeaveGuard.js';
 import PlateListEditor from '../components/PlateListEditor.jsx';
 import { InsetGroup, LargeTitle, ListRow, NavBar, SegmentedControl, SwitchRow } from '../components/ui.jsx';
 
@@ -46,6 +47,9 @@ export default function GymEditScreen() {
   const [locating, setLocating] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const formState = () => JSON.stringify({ name, spot, radius, withOwnPlates, autoDetect, plates, bars });
+  const [initial] = useState(formState);
+  const guard = useLeaveGuard(formState() !== initial || barName.trim() !== '' || barWeight.trim() !== '');
 
   if (!user) return <Navigate to="/settings" replace />;
   if (!isNew && !existing) return <Navigate to="/settings/places" replace />;
@@ -124,7 +128,7 @@ export default function GymEditScreen() {
 
   return (
     <main className="screen">
-      <NavBar backLabel="Indoor gyms" backTo="/settings/places" />
+      <NavBar backLabel="Indoor gyms" onBack={() => guard(() => navigate('/settings/places'))} />
       <LargeTitle title={isNew ? 'New indoor gym' : existing.name} />
 
       <form onSubmit={handleSave} noValidate>
@@ -227,7 +231,13 @@ export default function GymEditScreen() {
             </div>
           </ListRow>
           {spot && (
-            <ListRow onClick={() => setSpot(null)}>
+            <ListRow
+              onClick={() => {
+                setSpot(null);
+                setUsedHere(false); // no spot kept: not "saved this spot", and not "at this gym"
+                setAccuracy(null);
+              }}
+            >
               <div className="row-action">Remove location</div>
             </ListRow>
           )}

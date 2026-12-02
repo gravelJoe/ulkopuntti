@@ -18,7 +18,6 @@ import {
   trainingMode,
   useProgram,
 } from '../program/store.js';
-import { detectPlaceOnLaunch, resetPlace } from '../program/place.js';
 import { useConfirm } from '../components/ConfirmDialog.jsx';
 import { InsetGroup, LargeTitle, ListRow, NavBar, SegmentedControl } from '../components/ui.jsx';
 import RestStepper from '../components/RestStepper.jsx';
@@ -32,20 +31,37 @@ const THEME_OPTIONS = [
   { value: 'dark', label: 'Dark' },
 ];
 
+/**
+ * Loads the latest program when Settings opens. ready = it has loaded (or
+ * gave up after 3 s): until then a save could send a stale copy and
+ * overwrite a newer one, so the settings below wait for it.
+ */
+function useFreshProgram(loggedIn) {
+  const [ready, setReady] = useState(!loggedIn);
+  useEffect(() => {
+    if (!loggedIn) return;
+    let alive = true;
+    refreshProgram();
+    programLoaded().then(() => alive && setReady(true));
+    return () => {
+      alive = false;
+    };
+  }, [loggedIn]);
+  return ready;
+}
+
 /** Weeks a lowered weight is held after a Go down (indoor progression), synced with the account. */
-function HoldSetting() {
-  const [weeks, setWeeks] = useState(holdWeeks);
+function HoldSetting({ ready }) {
+  const weeks = holdWeeks(); // shows a change at once; the store rolls a failed save back
   const [error, setError] = useState('');
 
   async function change(next) {
-    const value = Math.max(0, Math.round(next));
-    const before = weeks;
-    setWeeks(value);
+    if (!ready) return;
     setError('');
     try {
-      await saveProgram({ ...getProgram(), holdWeeks: value });
+      // Saves run one after another, each from the latest program (with the previous tap in it).
+      await saveProgram({ ...getProgram(), holdWeeks: Math.max(0, Math.round(next)) });
     } catch (err) {
-      setWeeks(before);
       setError(err.message);
     }
   }
@@ -57,14 +73,14 @@ function HoldSetting() {
       padded
     >
       <div className="stepper">
-        <button className="stepper-btn" aria-label="One week less" disabled={weeks <= 0} onClick={() => change(weeks - 1)}>
+        <button className="stepper-btn" aria-label="One week less" disabled={!ready || weeks <= 0} onClick={() => change(weeks - 1)}>
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10h14" /></svg>
         </button>
         <div className="stepper-value" aria-live="polite">
           {weeks === 0 ? 'No hold' : weeks}
           {weeks > 0 && <span className="stepper-unit">{weeks === 1 ? 'week' : 'weeks'}</span>}
         </div>
-        <button className="stepper-btn" aria-label="One week more" onClick={() => change(weeks + 1)}>
+        <button className="stepper-btn" aria-label="One week more" disabled={!ready} onClick={() => change(weeks + 1)}>
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10h14M10 3v14" /></svg>
         </button>
       </div>
@@ -113,26 +129,12 @@ const RING_OPTIONS = [
  * plus Test sound. Guests get Test sound only (their default program plays
  * beep, ringing in silent mode).
  */
-function AlarmSetting({ loggedIn }) {
-  useProgram(); // re-render when the program changes (load, save, rollback)
+function AlarmSetting({ loggedIn, ready: loaded }) {
   const tune = tuneIdOrDefault(alarmTune()); // an id from a newer app shows as Beep, unsaved
   const ring = ringWhenSilent();
-  const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
   const [error, setError] = useState('');
-
-  // Load the latest program before allowing a save, so a stale copy can't
-  // overwrite a newer one (programLoaded gives up after 3 s).
-  useEffect(() => {
-    if (!loggedIn) return;
-    let alive = true;
-    refreshProgram();
-    programLoaded().then(() => alive && setLoaded(true));
-    return () => {
-      alive = false;
-    };
-  }, [loggedIn]);
 
   // Leaving Settings stops a test.
   useEffect(() => () => stopTune(), []);
@@ -234,18 +236,19 @@ const MODE_OPTIONS = [
   { value: 'both', label: 'Both' },
 ];
 
-function TrainingPlaceSetting() {
+function TrainingPlaceSetting({ ready }) {
   const navigate = useNavigate();
   const confirm = useConfirm();
   const mode = trainingMode();
   const gyms = indoorGyms();
   const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
 
   async function change(next) {
-    if (next === mode) return;
+    // SegmentedControl keeps the selected option tappable even when disabled, so guard here.
+    if (next === mode || !ready || saving) return;
     setError('');
-    const program = getProgram();
-    let workouts = program.workouts;
+    let moveTo = null;
 
     // Going indoor-only (or outdoor-only) with no workouts for that place yet:
     // offer to move the existing ones, so they don't just disappear from Home.
@@ -260,17 +263,21 @@ function TrainingPlaceSetting() {
           cancelLabel: 'No',
         });
         if (ok === null) return; // dismissed: no change
-        if (ok) workouts = workouts.map((w) => (w.archived ? w : { ...w, place: next }));
+        if (ok) moveTo = next;
       }
     }
 
+    // Read the program only now: it may have refreshed while the dialog was open.
+    // (place.js notices the new mode and works out the place again.)
+    const program = getProgram();
+    const workouts = moveTo ? program.workouts.map((w) => (w.archived ? w : { ...w, place: moveTo })) : program.workouts;
+    setSaving(true);
     try {
       await saveProgram({ ...program, trainingMode: next, workouts });
-      resetPlace();
-      detectPlaceOnLaunch();
     } catch (err) {
       setError(err.message);
     }
+    setSaving(false);
   }
 
   return (
@@ -286,7 +293,13 @@ function TrainingPlaceSetting() {
         }
         padded
       >
-        <SegmentedControl label="Where do you train?" options={MODE_OPTIONS} value={mode} onChange={change} />
+        <SegmentedControl
+          label="Where do you train?"
+          options={MODE_OPTIONS}
+          value={mode}
+          onChange={change}
+          disabled={!ready || saving}
+        />
       </InsetGroup>
       {error && (
         <p className="form-error" role="alert">
@@ -319,6 +332,8 @@ export default function SettingsScreen({ theme, setTheme }) {
   const navigate = useNavigate();
   const confirm = useConfirm();
   const { user, logout } = useAuth();
+  useProgram(); // re-render when the program changes (load, save, rollback)
+  const ready = useFreshProgram(Boolean(user));
 
   async function handleLogout() {
     const ok = await confirm({
@@ -351,13 +366,13 @@ export default function SettingsScreen({ theme, setTheme }) {
         </InsetGroup>
       )}
 
-      {user && <TrainingPlaceSetting />}
+      {user && <TrainingPlaceSetting ready={ready} />}
 
-      {user && trainingMode() !== 'outdoor' && <HoldSetting />}
+      {user && trainingMode() !== 'outdoor' && <HoldSetting ready={ready} />}
 
       <RestTimerSetting />
 
-      <AlarmSetting loggedIn={Boolean(user)} />
+      <AlarmSetting loggedIn={Boolean(user)} ready={ready} />
 
       <InsetGroup header="Appearance" padded>
         <SegmentedControl label="Appearance" options={THEME_OPTIONS} value={theme} onChange={setTheme} />

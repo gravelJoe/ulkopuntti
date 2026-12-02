@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth.js';
 import {
   activeWorkouts,
@@ -16,6 +16,7 @@ import {
   WEEKDAYS,
 } from '../program/store.js';
 import { useConfirm } from '../components/ConfirmDialog.jsx';
+import { useLeaveGuard } from '../hooks/useLeaveGuard.js';
 import ExercisePicker from '../components/ExercisePicker.jsx';
 import { InsetGroup, LargeTitle, ListRow, NavBar, SegmentedControl } from '../components/ui.jsx';
 
@@ -27,7 +28,8 @@ const autoBadge = (name) => {
 export default function WorkoutEditScreen() {
   const { editId } = useParams();
   const isNew = editId === 'new';
-  const placeFromList = useLocation().state?.place;
+  const location = useLocation();
+  const placeFromList = location.state?.place;
   const existing = isNew ? null : getWorkout(editId);
   const navigate = useNavigate();
   const confirm = useConfirm();
@@ -43,9 +45,19 @@ export default function WorkoutEditScreen() {
   );
   const [weekday, setWeekday] = useState(existing?.weekday ?? null);
   const [slots, setSlots] = useState(existing?.slots ?? []);
-  const [picker, setPicker] = useState(null); // { index } — index = slots.length for a new slot
+  // The exercise picker is its own history entry (?pick=index; index = slots.length
+  // for a new slot), so the phone's back gesture closes it instead of leaving
+  // the editor and losing every unsaved change.
+  const [params, setParams] = useSearchParams();
+  const pick = params.get('pick');
+  const picker = pick !== null && Number(pick) >= 0 && Number(pick) <= slots.length ? { index: Number(pick) } : null;
+  const openPicker = (index) => setParams({ pick: String(index) }, { state: { ...location.state, picked: true } });
+  const closePicker = () => (location.state?.picked ? navigate(-1) : setParams({}, { replace: true, state: location.state }));
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const formState = () => JSON.stringify({ name, badge, badgeEdited, place, weekday, slots });
+  const [initial] = useState(formState);
+  const guard = useLeaveGuard(formState() !== initial);
 
   if (!user) return <Navigate to="/settings" replace />;
   if (!isNew && (!existing || existing.archived)) return <Navigate to="/settings/workouts" replace />;
@@ -75,7 +87,7 @@ export default function WorkoutEditScreen() {
       next[picker.index] = { options: ids };
       return next;
     });
-    setPicker(null);
+    closePicker();
   }
 
   async function handleSave(e) {
@@ -138,14 +150,14 @@ export default function WorkoutEditScreen() {
         current={slots[picker.index]?.options.length === 1 ? slots[picker.index].options[0] : null}
         place={place}
         onDone={handlePicked}
-        onCancel={() => setPicker(null)}
+        onCancel={closePicker}
       />
     );
   }
 
   return (
     <main className="screen">
-      <NavBar backLabel="Workouts" backTo="/settings/workouts" />
+      <NavBar backLabel="Workouts" onBack={() => guard(() => navigate('/settings/workouts'))} />
       <LargeTitle title={isNew ? 'New workout' : existing.name} />
 
       <form onSubmit={handleSave} noValidate>
@@ -234,7 +246,7 @@ export default function WorkoutEditScreen() {
         <InsetGroup header="Exercises, in order">
           {slots.map((slot, i) => (
             <div key={`${i}-${slot.options.join()}`} className="list-row slot-row">
-              <button type="button" className="slot-main" onClick={() => setPicker({ index: i })}>
+              <button type="button" className="slot-main" onClick={() => openPicker(i)}>
                 <span className="row-title">{slotLabel(slot)}</span>
                 {slot.options.length > 1 && <span className="row-meta">Choose on the day</span>}
               </button>
@@ -255,7 +267,7 @@ export default function WorkoutEditScreen() {
               </button>
             </div>
           ))}
-          <ListRow onClick={() => setPicker({ index: slots.length })}>
+          <ListRow onClick={() => openPicker(slots.length)}>
             <div className="row-action">+ Add exercise</div>
           </ListRow>
         </InsetGroup>

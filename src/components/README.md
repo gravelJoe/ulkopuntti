@@ -13,13 +13,14 @@ confirm dialog). Weight display goes through `formatWeight` from
 
 | File | Export | Purpose |
 | --- | --- | --- |
-| `ui.jsx` | `NavBar({ backLabel = 'Back', backTo = '/', onBack })` | iOS-style back bar. Calls `onBack` if given, otherwise `navigate(backTo)` (react-router). |
+| `ui.jsx` | `NavBar({ backLabel = 'Back', backTo = '/', onBack, disabled = false })` | iOS-style back bar. Calls `onBack` if given, otherwise `navigate(backTo)` (react-router). |
 | `ui.jsx` | `LargeTitle({ title, subtitle })` | Large page heading with optional subtitle. |
 | `ui.jsx` | `InsetGroup({ header, footer, padded, children })` | Grouped list section. |
 | `ui.jsx` | `ListRow({ onClick, chevron, leading, className, children, ...rest })` | List row. Renders a `<button type="button">` when `onClick` is set (so it never submits a surrounding form), otherwise a `<div>`. Extra props (e.g. `aria-expanded`, `aria-controls`) go to that element. |
 | `ui.jsx` | `SegmentedControl({ options, value, onChange, label, disabled })` | `options: [{ value, label }]`. Calls `onChange(value)`. The options are `type="button"`, so choosing one never submits a form. |
 | `ui.jsx` | `SwitchRow({ title, subtitle, checked, onChange })` | On/off row with an iOS-style switch: `<button type="button" role="switch" aria-checked>`. Calls `onChange(!checked)`. |
-| `ConfirmDialog.jsx` | `ConfirmProvider({ children })` | Context provider that renders the active dialog. Mounted in `src/App.jsx`. |
+| `ConfirmDialog.jsx` | `ConfirmProvider({ children })` | Context provider that renders the active dialog. Mounted in `src/App.jsx`. The dialog takes focus when it opens (`useModalFocus`), keeps Tab inside, and gives focus back when it closes; re-renders never move the focus. |
+| `DevPanel.jsx` | `default DevPanel()` | Dev builds only (`npm run dev`; lazy-loaded in `App.jsx`, not in the production bundle): simulated time, simulated offline and other test controls. |
 | `ConfirmDialog.jsx` | `useConfirm()` | Returns `confirm({ title, message, confirmLabel = 'OK', cancelLabel = 'Cancel', destructive })`, which returns a `Promise`. |
 | `WeightStepper.jsx` | `default WeightStepper({ value, onChange, label, step = WEIGHT_STEP })` | Minus/plus weight stepper. Tap the value to type an exact number. |
 | `ExerciseCard.jsx` | `default ExerciseCard({ slot, slotIndex, currentIndex, dispatch, onToggleSet, cardRef, indoor, gym, gymId = null, progressive })` | One workout slot: "Last time" line, exercise choice, weight stepper, optional barbell helper, set buttons. `gymId` is today's gym, for the " · Gym B" suffix. |
@@ -87,4 +88,4 @@ and `{ type: 'setBar', slot, barId }`.
 
 ## Verification
 
-- No automated tests. Run: `npm run build` to check the frontend compiles.
+- `npm test`: `ui.test.jsx` (form buttons never submit). Run `npm run build` for the rest.

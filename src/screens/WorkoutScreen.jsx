@@ -1,5 +1,5 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
-import { Navigate, useNavigate, useParams } from 'react-router-dom';
+import { Navigate, useParams } from 'react-router-dom';
 import { exerciseName, exerciseRestSeconds, getGym, getWorkout, indoorGyms } from '../program/store.js';
 import { detectPlaceOnLaunch, getPlaceState, markAtGym } from '../program/place.js';
 import { getRestSeconds } from '../data/preferences.js';
@@ -16,6 +16,7 @@ import {
 } from '../workout/session.js';
 import { useRestTimer } from '../hooks/useRestTimer.js';
 import { useWakeLock } from '../hooks/useWakeLock.js';
+import { useGoBack } from '../hooks/useGoBack.js';
 import { InsetGroup, LargeTitle, ListRow, NavBar, SwitchRow } from '../components/ui.jsx';
 import { useConfirm } from '../components/ConfirmDialog.jsx';
 import ExerciseCard from '../components/ExerciseCard.jsx';
@@ -25,9 +26,12 @@ import RestTimerOverlay from '../components/RestTimerOverlay.jsx';
 export default function WorkoutScreen() {
   const { workoutId } = useParams();
   const workout = getWorkout(workoutId);
-  const navigate = useNavigate();
+  const { navigate, goBack } = useGoBack('/');
   const [session, dispatch] = useReducer(sessionReducer, null);
   const [saving, setSaving] = useState(false);
+  // Set synchronously: a second finish (a re-tick or double tap during a slow
+  // save) must not start before React re-renders with `saving`.
+  const savingRef = useRef(false);
   const [pickingGym, setPickingGym] = useState(false); // indoor: which gym are you at?
   const rest = useRestTimer();
   const confirm = useConfirm();
@@ -47,6 +51,22 @@ export default function WorkoutScreen() {
       if (draft?.workoutId === workout.id) {
         if (alive) dispatch({ type: 'load', session: draft });
         return;
+      }
+      // Another workout is in progress (e.g. reached with the back gesture):
+      // starting this one replaces its draft, so ask first.
+      if (draft && hasProgress(draft)) {
+        const other = getWorkout(draft.workoutId)?.name ?? 'another workout';
+        const ok = await confirm({
+          title: `Discard ${other}?`,
+          message: `${other} is in progress. Starting ${workout.name} discards it.`,
+          confirmLabel: 'Discard',
+          destructive: true,
+        });
+        if (!alive) return;
+        if (!ok) {
+          navigate('/', { replace: true });
+          return;
+        }
       }
       // Indoors, weights/bars/plates depend on the gym: find out which one.
       let gymId = null;
@@ -68,6 +88,7 @@ export default function WorkoutScreen() {
   }, [workoutId]);
 
   // Keep the draft up to date so a reload / screen lock doesn't lose anything.
+  // (While saving, nothing can change: the cards and Back are disabled.)
   useEffect(() => {
     if (session && !saving) saveDraft(session);
   }, [session, saving]);
@@ -92,6 +113,7 @@ export default function WorkoutScreen() {
   }
 
   function handleToggleSet(slotIndex, index) {
+    if (savingRef.current) return;
     const action = { type: 'toggleSet', slot: slotIndex, index };
     const slot = session.slots[slotIndex];
     const wasDone = slot.sets[slot.selected][index];
@@ -155,13 +177,15 @@ export default function WorkoutScreen() {
 
   // Leaving keeps the workout in progress (resumable from Home) — unless nothing was done yet.
   async function handleBack() {
+    if (savingRef.current) return;
     if (!started) await clearDraft();
-    navigate('/');
+    goBack(); // not a push: old /workout/… entries must not pile up behind Home
   }
 
   // auto: called when the last set is ticked — no "finish early?" question,
   // and it returns to Home instead of the summary.
   async function handleFinish(state = session, { auto = false } = {}) {
+    if (savingRef.current) return;
     const missing = missingOutcomes(state);
     if (missing.length > 0) {
       await confirm({
@@ -203,8 +227,9 @@ export default function WorkoutScreen() {
       return;
     }
 
+    savingRef.current = true;
     setSaving(true);
-    const toSave = toSavedSession(state); // same id on every retry → no duplicates
+    const toSave = toSavedSession(state); // the session's saveId → retries update one entry
     for (;;) {
       try {
         const saved = await saveSession(toSave);
@@ -222,6 +247,7 @@ export default function WorkoutScreen() {
           cancelLabel: 'Not now',
         });
         if (!retry) {
+          savingRef.current = false;
           setSaving(false);
           return;
         }
@@ -231,7 +257,7 @@ export default function WorkoutScreen() {
 
   return (
     <main className="screen">
-      <NavBar backLabel="Puntti" onBack={handleBack} />
+      <NavBar backLabel="Puntti" onBack={handleBack} disabled={saving} />
       <LargeTitle title={workout.name} subtitle={session ? `${done} of ${total} sets done` : ' '} />
 
       {pickingGym && (
@@ -263,6 +289,8 @@ export default function WorkoutScreen() {
 
       {session && !pickingGym && <RecentHistory slots={session.slots} gymId={session.gymId ?? null} />}
 
+      {/* Disabled while saving: what is being saved can't change under it. */}
+      <fieldset className="plain-fieldset" disabled={saving}>
       {!pickingGym && session?.slots.map((slot, i) => (
         <ExerciseCard
           key={i}
@@ -279,6 +307,7 @@ export default function WorkoutScreen() {
           progressive={progressive}
         />
       ))}
+      </fieldset>
 
       {session && (
         <div className="finish-area" ref={finishRef}>

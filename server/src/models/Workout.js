@@ -47,8 +47,9 @@ workoutSchema.set('toJSON', {
     workoutId: ret.workoutId,
     place: ret.place ?? 'outdoor',
     gymId: ret.gymId ?? null,
-    startedAt: ret.startedAt.toISOString(),
-    finishedAt: ret.finishedAt.toISOString(),
+    // Null-safe: one bad document must not make the whole list fail to load.
+    startedAt: ret.startedAt?.toISOString() ?? null,
+    finishedAt: ret.finishedAt?.toISOString() ?? null,
     exercises: ret.exercises,
   }),
 });

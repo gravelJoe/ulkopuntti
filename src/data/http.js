@@ -16,11 +16,22 @@ export function configureHttp({ tokenProvider, unauthorizedHandler }) {
   onUnauthorized = unauthorizedHandler;
 }
 
+function devOffline() {
+  try {
+    return localStorage.getItem('puntti.dev.offline') === '1';
+  } catch {
+    return false;
+  }
+}
+
 export async function apiFetch(path, { method = 'GET', body, auth = true } = {}) {
   const headers = {};
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   const token = auth ? getToken() : null;
   if (token) headers.Authorization = `Bearer ${token}`;
+
+  // Dev panel → "Simulate offline": fail like a real lost connection.
+  if (import.meta.env?.DEV && devOffline()) throw new ApiError('No connection (simulated).', 0);
 
   let res;
   try {
@@ -33,7 +44,8 @@ export async function apiFetch(path, { method = 'GET', body, auth = true } = {})
   const data = await res.json().catch(() => ({}));
 
   if (!res.ok) {
-    if (res.status === 401 && token) onUnauthorized();
+    // Pass the token: a late 401 for an older login must not log out a newer one.
+    if (res.status === 401 && token) onUnauthorized(token);
     throw new ApiError(data.error ?? `Something went wrong (${res.status})`, res.status);
   }
   return data;

@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { Workout } from '../models/Workout.js';
 import { requireAuth } from '../middleware/auth.js';
+import { readWorkout } from './workoutInput.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -19,29 +20,12 @@ router.get('/:id', async (req, res) => {
 });
 
 router.post('/', async (req, res) => {
-  const b = req.body ?? {};
-  if (typeof b.id !== 'string' || !b.id) return res.status(400).json({ error: 'Missing id' });
-
-  // Only copy known fields; never trust userId from the client.
-  const fields = {
-    workoutId: b.workoutId,
-    place: b.place === 'indoor' ? 'indoor' : 'outdoor',
-    gymId: typeof b.gymId === 'string' ? b.gymId.slice(0, 40) : null,
-    startedAt: b.startedAt,
-    finishedAt: b.finishedAt,
-    exercises: Array.isArray(b.exercises)
-      ? b.exercises.map((e) => ({
-          exerciseId: e?.exerciseId,
-          weight: e?.weight,
-          sets: e?.sets,
-          ...(e?.bar ? { bar: { name: e.bar.name, weight: e.bar.weight } } : {}),
-        }))
-      : [],
-  };
+  const input = readWorkout(req.body);
+  if (input.error) return res.status(400).json({ error: input.error });
 
   const workout = await Workout.findOneAndUpdate(
-    { userId: req.userId, clientId: b.id },
-    { $set: fields },
+    { userId: req.userId, clientId: input.clientId },
+    { $set: input.fields },
     { upsert: true, returnDocument: 'after', runValidators: true, setDefaultsOnInsert: true },
   );
   res.status(201).json({ workout });

@@ -2,9 +2,18 @@ import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { activeWorkoutsAt, getWorkout, slotSummary, trainingMode, workoutBadge, workoutForDay } from '../program/store.js';
 import { detectPlaceOnLaunch, usePlace } from '../program/place.js';
-import { clearDraft, getLastSessionDates, isGuest, loadDraft, markFinishedToday, wasFinishedToday } from '../data/repository.js';
+import {
+  clearDraft,
+  getSessionHistory,
+  isGuest,
+  lastSessionDatesFrom,
+  loadDraft,
+  markFinishedToday,
+  wasFinishedToday,
+} from '../data/repository.js';
 import { useAuth } from '../hooks/useAuth.js';
-import { progress } from '../workout/session.js';
+import { useSessions } from '../hooks/useSessions.js';
+import { hasProgress, progress } from '../workout/session.js';
 import { formatRelativeDate, formatTime, isToday } from '../utils/format.js';
 import { useConfirm } from '../components/ConfirmDialog.jsx';
 import { InsetGroup, LargeTitle, ListRow } from '../components/ui.jsx';
@@ -25,7 +34,10 @@ async function doneToday(workoutId) {
   if (wasFinishedToday(workoutId)) return true;
   if (isGuest()) return false;
   const timeout = new Promise((resolve) => setTimeout(() => resolve(null), 1500));
-  const dates = await Promise.race([getLastSessionDates().catch(() => null), timeout]);
+  const history = getSessionHistory().then(({ sessions, offline, error }) =>
+    offline || error ? null : lastSessionDatesFrom(sessions),
+  );
+  const dates = await Promise.race([history, timeout]);
   if (dates && isToday(dates[workoutId])) {
     markFinishedToday(workoutId);
     return true;
@@ -37,7 +49,8 @@ export default function HomeScreen() {
   const navigate = useNavigate();
   const confirm = useConfirm();
   const { user } = useAuth();
-  const [lastDates, setLastDates] = useState({});
+  const { sessions } = useSessions();
+  const lastDates = lastSessionDatesFrom(sessions);
   const [draft, setDraft] = useState(null);
   const placeState = usePlace();
   // Outdoor-only / indoor-only users: no waiting for detection.
@@ -66,12 +79,9 @@ export default function HomeScreen() {
     (async () => {
       const d = await loadDraft();
       if (!alive) return;
-      // Only offer to resume if something was actually done.
-      const active = d && getWorkout(d.workoutId) && progress(d).done > 0 ? d : null;
+      // Only offer to resume if something was actually done (a set or a result).
+      const active = d && getWorkout(d.workoutId) && hasProgress(d) ? d : null;
       setDraft(active);
-      getLastSessionDates()
-        .catch(() => ({}))
-        .then((dates) => alive && setLastDates(dates));
 
       // Open today's workout for where we are (indoor/outdoor). Not if it's
       // already done today, or if a different workout is in progress.
@@ -79,7 +89,7 @@ export default function HomeScreen() {
       if (!autoOpenChecked) {
         const here = await detecting;
         if (!alive || autoOpenChecked) return; // a newer run took over, or the user tapped something
-        const today = workoutForDay(new Date(), here);
+        const today = workoutForDay(undefined, here); // today (simulated in dev)
         const open = today && (!active || active.workoutId === today.id) && !(await doneToday(today.id));
         if (!alive || autoOpenChecked) return;
         autoOpenChecked = true;
@@ -93,8 +103,11 @@ export default function HomeScreen() {
 
   const draftProgress = draft ? progress(draft) : null;
   const draftWorkout = draft ? getWorkout(draft.workoutId) : null;
+  // Indoor workouts aren't saved automatically: every set done but not saved yet.
+  const unsaved = draft?.place === 'indoor' && draftProgress.total > 0 && draftProgress.done === draftProgress.total;
 
   async function startWorkout(id) {
+    autoOpenChecked = true; // before any dialog: the auto-open must not navigate behind it
     if (draft && draft.workoutId !== id) {
       const ok = await confirm({
         title: `Discard ${draftWorkout.name}?`,
@@ -109,6 +122,7 @@ export default function HomeScreen() {
   }
 
   async function discardDraft() {
+    autoOpenChecked = true; // before the dialog: the auto-open must not open this workout behind it
     const ok = await confirm({
       title: `Discard ${draftWorkout.name}?`,
       message: "The workout in progress won't be saved.",
@@ -116,7 +130,6 @@ export default function HomeScreen() {
       destructive: true,
     });
     if (!ok) return;
-    autoOpenChecked = true;
     await clearDraft();
     setDraft(null);
   }
@@ -137,16 +150,18 @@ export default function HomeScreen() {
       )}
 
       {draft && (
-        <InsetGroup header="In progress">
+        <InsetGroup header={unsaved ? 'Not saved yet' : 'In progress'}>
           <ListRow
             className="workout-row"
             onClick={() => go(`/workout/${draft.workoutId}`)}
             leading={<span className="workout-badge">{workoutBadge(draft.workoutId)}</span>}
             chevron
           >
-            <div className="row-title">Resume {draftWorkout.name}</div>
+            <div className="row-title">{unsaved ? 'Unsaved workout: Save now' : `Resume ${draftWorkout.name}`}</div>
             <div className="row-subtitle">
-              {draftProgress.done} of {draftProgress.total} sets done
+              {unsaved
+                ? `${draftWorkout.name} · all ${draftProgress.total} sets done`
+                : `${draftProgress.done} of ${draftProgress.total} sets done`}
             </div>
             <div className="row-meta">Started {formatTime(draft.startedAt)}</div>
           </ListRow>
@@ -185,6 +200,12 @@ export default function HomeScreen() {
       </InsetGroup>
 
       <InsetGroup>
+        {user && place === 'indoor' && (
+          <ListRow onClick={() => go('/history?view=exercise')} chevron>
+            <div className="row-title">Progress</div>
+            <div className="row-meta">Weekly history per exercise</div>
+          </ListRow>
+        )}
         <ListRow onClick={() => go('/history')} chevron>
           <div className="row-title">History</div>
         </ListRow>

@@ -4,21 +4,36 @@
 // Guest / first time: the default program from config/workouts.js.
 //
 // Program shape:
-//   exercises: [{ id, name, place, kind ('machine'|'barbell'), sets, step, archived? }]
+//   exercises: [{ id, name, place, kind ('machine'|'barbell'), sets, step, archived?,
+//                 restSeconds? (null, or 30–600 s in steps of 15: this exercise's own rest) }]
 //   workouts:  [{ id, name, badge, place, weekday, slots: [{ options: [exerciseId] }], archived? }]
-//   gyms:      [{ id, name, lat?, lon?, radius, plateSource ('gym'|'own'), plates, bars }]
+//   gyms:      [{ id, name, lat?, lon?, radius, autoDetect, withOwnPlates, plates, bars }]
+//              (withOwnPlates: the user's own plates are added to the gym's plates;
+//               autoDetect: false = keep the location but never pick this gym by GPS)
 //   ownPlates: [{ weight, pairs }]                 (the user's own plate set)
 //   trainingMode: 'outdoor' | 'indoor' | 'both'   (both = GPS picks the place)
+//   holdWeeks: weeks a lowered weight is held after a Go down (0 = no hold)
+//   alarmTune: rest alarm tune id (any string is kept; an unknown id plays 'beep')
+//   ringWhenSilent: play the alarm in iPhone silent mode (boolean)
+//   Indoor exercises may carry progression: { increase, anchor?: { weight, at } }
 // "Deleting" archives, so History can still show old names.
 
-import { useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { DateTime } from 'luxon';
+import { MutationObserver } from '@tanstack/react-query';
 import {
+  HOLD_WEEKS_DEFAULT,
+  INCREASE_DEFAULT,
+  RING_WHEN_SILENT_DEFAULT,
   SETS_PER_EXERCISE,
   WEIGHT_STEP,
   exercises as templateExercises,
   workouts as templateWorkouts,
 } from '../config/workouts.js';
-import { cacheProgram, currentScope, fetchProgram, loadCachedProgram, putProgram } from '../data/repository.js';
+import { cacheProgram, currentAccount, currentScope, loadCachedProgram } from '../data/repository.js';
+import { programKey, queryClient } from '../data/queryClient.js';
+import { DEFAULT_TUNE } from '../utils/tunes.js';
+import { combinePlates } from '../utils/plates.js';
 
 export const WEEKDAYS = [
   { value: 1, short: 'Mo', name: 'Monday' },
@@ -52,6 +67,9 @@ export function defaultProgram() {
     gyms: [],
     ownPlates: [],
     trainingMode: 'outdoor',
+    holdWeeks: HOLD_WEEKS_DEFAULT,
+    alarmTune: DEFAULT_TUNE,
+    ringWhenSilent: RING_WHEN_SILENT_DEFAULT,
   };
 }
 
@@ -80,10 +98,18 @@ function normalize(next) {
         placeOf.set(id, place);
       } else if (placeOf.has(id)) {
         const orig = exercises.find((e) => e.id === id);
-        const copy = { ...orig, id: `${id}_${place}`.slice(0, 40), place };
-        if (!placeOf.has(copy.id)) exercises = [...exercises, copy];
-        placeOf.set(copy.id, place);
-        remap.set(`${place}:${id}`, copy.id);
+        const { progression: _p, ...rest } = orig; // a copy starts without progression
+        // Reuse an earlier copy only if it is still a usable copy at this place;
+        // an archived or moved one gets a fresh id instead.
+        const base = `${id}_${place}`.slice(0, 40);
+        const earlier = exercises.find((e) => e.id === base);
+        let copyId = base;
+        if (earlier && (earlier.place !== place || earlier.archived)) {
+          for (let n = 2; placeOf.has(copyId); n++) copyId = `${base.slice(0, 40 - String(n).length - 1)}_${n}`;
+        }
+        if (!placeOf.has(copyId)) exercises = [...exercises, { ...rest, id: copyId, place }];
+        placeOf.set(copyId, place);
+        remap.set(`${place}:${id}`, copyId);
       }
     }
   }
@@ -92,30 +118,62 @@ function normalize(next) {
     place: w.place ?? 'outdoor',
     slots: w.slots.map((s) => ({ options: s.options.map((id) => remap.get(`${w.place ?? 'outdoor'}:${id}`) ?? id) })),
   }));
+  // Weekly progression is indoor only.
+  exercises = exercises.map((e) => {
+    if (e.place === 'indoor' || !e.progression) return e;
+    const { progression: _p, ...rest } = e;
+    return rest;
+  });
   return {
     ...next,
     exercises,
     workouts,
-    gyms: (next.gyms ?? []).map((g) => ({ plateSource: 'gym', plates: [], bars: [], radius: 200, lat: null, lon: null, ...g })),
+    gyms: (next.gyms ?? []).map(({ plateSource: _old, ...g }) => ({
+      plates: [],
+      bars: [],
+      radius: 200,
+      lat: null,
+      lon: null,
+      ...g,
+      withOwnPlates: g.withOwnPlates === true,
+      autoDetect: g.autoDetect !== false,
+    })),
     ownPlates: next.ownPlates ?? [],
     trainingMode: next.trainingMode ?? 'outdoor',
+    holdWeeks: next.holdWeeks ?? HOLD_WEEKS_DEFAULT,
+    // Any string is kept, so an older app version never resets a tune a newer one added.
+    alarmTune: typeof next.alarmTune === 'string' ? next.alarmTune : DEFAULT_TUNE,
+    ringWhenSilent: typeof next.ringWhenSilent === 'boolean' ? next.ringWhenSilent : RING_WHEN_SILENT_DEFAULT,
   };
 }
 
 // ── State ────────────────────────────────────────────────────
+// The program lives in the query cache under ['program', scope]. `program`
+// mirrors the current account's entry, so the getters below stay synchronous
+// (session.js and place.js call them outside React).
 
 let program;
 let exerciseById;
 let workoutById;
 const listeners = new Set();
 
-function setLocal(next) {
-  program = normalize(next);
+function show(next) {
+  if (next === program) return;
+  program = next;
   exerciseById = new Map(program.exercises.map((e) => [e.id, e]));
   workoutById = new Map(program.workouts.map((w) => [w.id, w]));
   listeners.forEach((fn) => fn());
 }
-setLocal(defaultProgram());
+show(normalize(defaultProgram()));
+
+function syncFromCache() {
+  show(queryClient.getQueryData(programKey(currentScope())) ?? normalize(defaultProgram()));
+}
+
+queryClient.getQueryCache().subscribe((event) => {
+  const [kind, scope] = event.query.queryKey;
+  if (kind === 'program' && scope === currentScope()) syncFromCache();
+});
 
 export const getProgram = () => program;
 
@@ -159,37 +217,86 @@ export const activeWorkoutsAt = (place) => activeWorkouts().filter((w) => workou
 export const indoorGyms = () => program.gyms;
 export const getGym = (id) => program.gyms.find((g) => g.id === id) ?? null;
 export const ownPlates = () => program.ownPlates;
-/** The plates to use at this gym: its own set, or the user's. */
-export const platesAt = (gym) => (gym?.plateSource === 'own' ? program.ownPlates : gym?.plates ?? []);
+/**
+ * The plates to use at this gym: the gym's own set, plus the user's own plates
+ * when the gym is set to "I bring my own plates too". withoutOwn: the user
+ * left their plates at home today (set during a workout).
+ */
+export const platesAt = (gym, { withoutOwn = false } = {}) =>
+  gym?.withOwnPlates && !withoutOwn ? combinePlates(gym.plates ?? [], program.ownPlates) : gym?.plates ?? [];
 export const hasLocation = (gym) => gym?.lat !== null && gym?.lat !== undefined && gym?.lon !== null && gym?.lon !== undefined;
+/** Gyms the app may pick by GPS: they have a location and detection is on. */
+export const detectableGyms = () => program.gyms.filter((g) => hasLocation(g) && g.autoDetect !== false);
 export const trainingMode = () => program.trainingMode;
+export const holdWeeks = () => program.holdWeeks;
+export const alarmTune = () => program.alarmTune;
+export const ringWhenSilent = () => program.ringWhenSilent;
+/**
+ * The exercise's own rest length in seconds, or null (then the caller uses the
+ * phone's global rest length). Archived exercises are found too, for drafts.
+ */
+export function exerciseRestSeconds(id) {
+  const r = exerciseById.get(id)?.restSeconds;
+  return typeof r === 'number' ? r : null;
+}
+/** { increase, anchor? } for an indoor exercise (increase defaults to 1 kg); null otherwise. */
+export function progressionOf(id) {
+  const e = exerciseById.get(id);
+  if (!e || e.place !== 'indoor') return null;
+  return { increase: INCREASE_DEFAULT, ...e.progression };
+}
 
 /** The active workout at this place scheduled for this date's weekday, or null. */
-export const workoutForDay = (date = new Date(), place = 'outdoor') =>
-  activeWorkoutsAt(place).find((w) => w.weekday === date.getDay()) ?? null;
+/** date: a Luxon DateTime (default: now). Workouts store weekday 0 = Sunday … 6 = Saturday. */
+export const workoutForDay = (date = DateTime.now(), place = 'outdoor') =>
+  activeWorkoutsAt(place).find((w) => w.weekday === date.weekday % 7) ?? null;
 
 export const newId = (prefix) => `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
 // ── Loading & saving ─────────────────────────────────────────
 
+const revision = new Map(); // scope → program saves started (a fetch older than a save is dropped)
+const confirmed = new Map(); // scope → last program the server sent or accepted (rollback target)
+const rev = (scope) => revision.get(scope) ?? 0;
+
+/** Put this phone's copy (or the default) in the cache, unless the account already has data. */
+function seedProgram(scope) {
+  const key = programKey(scope);
+  if (queryClient.getQueryData(key) !== undefined) return;
+  const data = normalize(loadCachedProgram(scope) ?? defaultProgram());
+  queryClient.setQueryData(key, data, { updatedAt: 0 });
+  confirmed.set(scope, data);
+}
+
+function programQuery({ adapter, scope }) {
+  return {
+    queryKey: programKey(scope),
+    queryFn: async () => {
+      const started = rev(scope);
+      const remote = await adapter.getProgram();
+      const current = queryClient.getQueryData(programKey(scope)) ?? normalize(defaultProgram());
+      // A save started while this was loading: what it shows is newer than this response.
+      if (rev(scope) !== started) return current;
+      if (!remote) return current; // not saved on the server yet: keep the copy / default
+      const tidy = normalize(remote);
+      confirmed.set(scope, tidy);
+      cacheProgram(tidy, scope);
+      return tidy;
+    },
+  };
+}
+
 let loading = Promise.resolve();
 
-/** Called when the account changes (and on app start). */
+/** Called when the account changes (and on app start), and when Settings opens. */
 export function refreshProgram() {
-  const scope = currentScope();
-  setLocal(loadCachedProgram() ?? defaultProgram());
-  loading = (async () => {
-    try {
-      const remote = await fetchProgram();
-      if (currentScope() !== scope) return; // logged in/out meanwhile
-      if (remote) {
-        setLocal(remote);
-        cacheProgram(remote);
-      }
-    } catch {
-      /* offline — keep the cached copy */
-    }
-  })();
+  const account = currentAccount();
+  seedProgram(account.scope);
+  syncFromCache();
+  loading = queryClient.fetchQuery({ ...programQuery(account), staleTime: 0 }).then(
+    () => {},
+    () => {}, // offline — keep the cached copy
+  );
   return loading;
 }
 
@@ -198,18 +305,53 @@ export function programLoaded(ms = 3000) {
   return Promise.race([loading, new Promise((resolve) => setTimeout(resolve, ms))]);
 }
 
-/** Save a whole new program. Shows the change immediately; rolls back on error. */
-export async function saveProgram(next) {
-  const previous = program;
+/**
+ * false until the program has loaded from the server (or programLoaded gave
+ * up). Editors wait for it so a stale copy can't overwrite a newer one.
+ */
+export function useProgramReady() {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    programLoaded().then(() => alive && setReady(true));
+    return () => {
+      alive = false;
+    };
+  }, []);
+  return ready;
+}
+
+/**
+ * Save a whole new program. Shows the change immediately. Saves of one
+ * account run one after another (mutation scope), and a failed save rolls
+ * back to the last program the server confirmed. Nothing is written to
+ * another account if the user logs out or switches account meanwhile.
+ */
+export function saveProgram(next) {
+  const { adapter, scope } = currentAccount();
+  const key = programKey(scope);
   const tidy = normalize(next); // send the same tidied-up shape the app shows
-  setLocal(tidy);
-  try {
-    const saved = await putProgram(tidy);
-    setLocal(saved);
-    cacheProgram(saved);
-    return saved;
-  } catch (err) {
-    setLocal(previous);
-    throw err;
-  }
+  const othersPending = () => queryClient.isMutating({ mutationKey: key }) > 1;
+  const sameAccount = () => currentScope() === scope;
+  return new MutationObserver(queryClient, {
+    mutationKey: key,
+    scope: { id: `program:${scope}` },
+    mutationFn: () => adapter.saveProgram(tidy),
+    onMutate: () => {
+      revision.set(scope, rev(scope) + 1);
+      if (!confirmed.has(scope)) confirmed.set(scope, queryClient.getQueryData(key));
+      queryClient.setQueryData(key, tidy);
+    },
+    onSuccess: (saved) => {
+      const data = normalize(saved);
+      confirmed.set(scope, data);
+      if (!sameAccount()) return;
+      cacheProgram(data, scope);
+      // A later save still waiting keeps showing its own, newer change.
+      if (!othersPending()) queryClient.setQueryData(key, data);
+    },
+    onError: () => {
+      if (sameAccount() && !othersPending() && confirmed.get(scope)) queryClient.setQueryData(key, confirmed.get(scope));
+    },
+  }).mutate();
 }

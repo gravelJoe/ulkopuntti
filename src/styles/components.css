@@ -15,6 +15,18 @@
   font-size: 17px;
   font-weight: 500;
 }
+.navbar-back:disabled {
+  opacity: 0.4;
+}
+
+/* Groups controls only to disable them together (e.g. while saving). */
+.plain-fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
 .navbar-back svg {
   width: 13px;
   height: 22px;
@@ -92,6 +104,34 @@
   width: 9px;
   height: 15px;
   color: var(--label-3);
+}
+
+/* ── SwitchRow (iOS-style on/off) ───────────────────────────── */
+.switch {
+  flex: none;
+  position: relative;
+  width: 51px;
+  height: 31px;
+  border-radius: 16px;
+  background: var(--fill);
+  transition: background 0.2s;
+}
+.switch.is-on {
+  background: var(--accent);
+}
+.switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 27px;
+  height: 27px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.25);
+  transition: transform 0.2s;
+}
+.switch.is-on .switch-thumb {
+  transform: translateX(20px);
 }
 
 .row-title {
@@ -175,6 +215,10 @@
   color: var(--label-3);
   cursor: default;
 }
+/* Every set done but not saved yet (indoor): make Save stand out. */
+.button-primary--ready {
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 35%, transparent);
+}
 
 /* ── Workout: exercise card ─────────────────────────────────── */
 .exercise-card {
@@ -213,6 +257,61 @@
 }
 .exercise-choice {
   margin-bottom: 8px;
+}
+.history-bar-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.history-bar-arrow {
+  color: var(--label-3);
+  transition: transform 0.15s;
+}
+.history-bar-arrow.is-open {
+  transform: rotate(180deg);
+}
+.history-bar-list {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--label-2);
+  font-size: 14px;
+  line-height: 1.6;
+}
+.exercise-plan {
+  margin: -8px 4px 12px;
+  color: var(--accent-text);
+  font-size: 15px;
+  font-weight: 600;
+}
+.exercise-result {
+  margin-top: 14px;
+}
+.detail-result {
+  width: 100%;
+  margin-top: 10px;
+}
+.history-views {
+  margin-bottom: 20px;
+}
+.row-upcoming {
+  box-shadow: inset 4px 0 0 var(--accent);
+}
+.row-effect {
+  margin-top: 4px;
+  color: var(--accent-text);
+  font-size: 14px;
+  font-weight: 600;
+}
+.progression-edit {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+}
+.progression-edit .form-input {
+  flex: 1;
+  min-width: 0;
 }
 
 /* ── WeightStepper ──────────────────────────────────────────── */
@@ -255,6 +354,12 @@
   font-size: 32px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+}
+/* RestStepper with no value of its own: "Default (2:00)", muted and smaller so it fits */
+.stepper-value.is-default {
+  color: var(--label-3);
+  font-size: 20px;
+  font-weight: 600;
 }
 .stepper-unit {
   margin-left: 4px;
@@ -900,6 +1005,10 @@ div.stepper-value {
   border-radius: 50%;
   font-size: 15px;
   font-weight: 700;
+}
+/* Settings → Rest alarm: the On/Off control under its label */
+.alarm-ring-control {
+  margin-top: 10px;
 }
 .picker-check.is-on {
   border-color: var(--accent);

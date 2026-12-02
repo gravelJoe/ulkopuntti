@@ -7,6 +7,8 @@ const userSchema = new mongoose.Schema(
     // Stored lowercase so login is case-insensitive.
     username: { type: String, required: true, unique: true, lowercase: true, trim: true, match: USERNAME_PATTERN },
     passwordHash: { type: String, required: true },
+    // In every token; raised when the password changes, so older tokens stop working.
+    tokenVersion: { type: Number, default: 0 },
   },
   { timestamps: true },
 );

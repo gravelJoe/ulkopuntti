@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
-import { User } from '../models/User.js';
+import { USERNAME_PATTERN, User } from '../models/User.js';
 import { requireAuth, signToken } from '../middleware/auth.js';
 
 const router = Router();
@@ -12,18 +12,25 @@ const router = Router();
 // takes as long as a wrong password.
 const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', 10);
 
-// Tiny in-memory brute-force guard: max 10 failed logins per username per 15 min.
+// Tiny in-memory brute-force guard: max 10 attempts per username per 15 min
+// that weren't followed by a success. An attempt is counted BEFORE the slow
+// password check, so parallel requests can't all pass the lock first.
 const failures = new Map();
 const WINDOW_MS = 15 * 60_000;
 const MAX_FAILURES = 10;
+const MAX_TRACKED = 10_000; // above this, expired entries are dropped
 function isLocked(username) {
   const f = failures.get(username);
   if (!f || Date.now() - f.first > WINDOW_MS) return false;
   return f.count >= MAX_FAILURES;
 }
-function recordFailure(username) {
+function recordAttempt(username) {
+  const now = Date.now();
+  if (failures.size >= MAX_TRACKED) {
+    for (const [name, f] of failures) if (now - f.first > WINDOW_MS) failures.delete(name);
+  }
   const f = failures.get(username);
-  if (!f || Date.now() - f.first > WINDOW_MS) failures.set(username, { first: Date.now(), count: 1 });
+  if (!f || now - f.first > WINDOW_MS) failures.set(username, { first: now, count: 1 });
   else f.count += 1;
 }
 
@@ -35,13 +42,19 @@ function readCredentials(body) {
 
 router.post('/login', async (req, res) => {
   const { username, password } = readCredentials(req.body);
+  // No such username can exist: answer without touching the lock table (it
+  // would otherwise grow with every made-up name) or the database.
+  if (!USERNAME_PATTERN.test(username)) {
+    await bcrypt.compare(password.slice(0, 200), DUMMY_HASH); // same timing as a wrong password
+    return res.status(401).json({ error: 'Wrong username or password' });
+  }
   if (isLocked(username)) {
     return res.status(429).json({ error: 'Too many attempts. Try again in 15 minutes.' });
   }
-  const user = username ? await User.findOne({ username }) : null;
+  recordAttempt(username);
+  const user = await User.findOne({ username });
   const ok = await bcrypt.compare(password, user?.passwordHash ?? DUMMY_HASH);
   if (!user || !ok) {
-    recordFailure(username);
     return res.status(401).json({ error: 'Wrong username or password' });
   }
   failures.delete(username);
@@ -59,10 +72,11 @@ router.post('/password', requireAuth, async (req, res) => {
   if (isLocked(user.username)) {
     return res.status(429).json({ error: 'Too many attempts. Try again in 15 minutes.' });
   }
+  recordAttempt(user.username);
   if (!(await bcrypt.compare(currentPassword, user.passwordHash))) {
-    recordFailure(user.username);
     return res.status(400).json({ error: 'Current password is wrong' });
   }
+  failures.delete(user.username); // the current password was right
   if (newPassword.length < 8 || newPassword.length > 200) {
     return res.status(400).json({ error: 'New password must be at least 8 characters' });
   }
@@ -71,9 +85,10 @@ router.post('/password', requireAuth, async (req, res) => {
   }
 
   user.passwordHash = await bcrypt.hash(newPassword, 10);
+  // Every other login (e.g. a stolen token) stops working; this device gets a new token.
+  user.tokenVersion = (user.tokenVersion ?? 0) + 1;
   await user.save();
-  failures.delete(user.username);
-  res.json({ ok: true });
+  res.json({ ok: true, token: signToken(user) });
 });
 
 router.get('/me', requireAuth, async (req, res) => {

@@ -106,7 +106,8 @@ export default function WelcomeScreen() {
           <button className="button-primary" type="submit" disabled={busy || !username.trim() || !password}>
             {busy ? 'Logging in…' : 'Log in'}
           </button>
-          <button className="welcome-guest" type="button" onClick={handleGuest}>
+          {/* Disabled while logging in: a login finishing after "guest" would log in anyway. */}
+          <button className="welcome-guest" type="button" onClick={handleGuest} disabled={busy}>
             Continue as guest
           </button>
           <p className="welcome-note">As a guest you can log workouts, but they aren't saved.</p>

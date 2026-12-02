@@ -9,17 +9,24 @@
     "server": "npm --prefix server run dev",
     "build": "vite build",
     "preview": "vite preview",
-    "user": "npm --prefix server run user --"
+    "user": "npm --prefix server run user --",
+    "test": "vitest run"
   },
   "dependencies": {
+    "@tanstack/react-query": "^5.108.4",
+    "luxon": "3.7.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router-dom": "^7.18.5"
   },
   "devDependencies": {
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
     "@vitejs/plugin-basic-ssl": "^2.3.0",
     "@vitejs/plugin-react": "^6.2.1",
-    "vite": "^8.3.6"
+    "jsdom": "^29.1.1",
+    "vite": "^8.3.6",
+    "vitest": "^5.1.1"
   },
   "engines": {
     "node": ">=22"

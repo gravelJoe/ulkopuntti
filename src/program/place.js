@@ -11,7 +11,7 @@
 import { useSyncExternalStore } from 'react';
 import { currentScope } from '../data/repository.js';
 import { distanceMeters, getPosition } from '../utils/geo.js';
-import { hasLocation, indoorGyms, programLoaded, trainingMode } from './store.js';
+import { detectableGyms, indoorGyms, programLoaded, subscribeProgram, trainingMode } from './store.js';
 
 const key = () => `puntti.place.v1:${currentScope()}`;
 
@@ -28,7 +28,7 @@ function readLast() {
 let state = { place: 'outdoor', source: 'last', gym: null, gymId: null };
 const listeners = new Set();
 
-function set(patch) {
+function setState(patch) {
   state = { ...state, ...patch };
   try {
     localStorage.setItem(key(), state.place);
@@ -50,25 +50,60 @@ export function usePlace() {
   return useSyncExternalStore(subscribePlace, getPlaceState);
 }
 
-/** After adding a gym "here", or picking one on the workout screen. */
+// Each detection run has a generation. Anything newer — a reset, the user
+// picking a gym, a new run — bumps it, and an older run then writes nothing
+// (its GPS answer can arrive seconds later, e.g. after logging out).
+let generation = 0;
+let launchDetection = null;
+let basis = null; // what the last run went by: see programBasis()
+
+/** The program facts detection depends on, per account. */
+const programBasis = () => ({
+  scope: currentScope(),
+  key: JSON.stringify([trainingMode(), indoorGyms().map((g) => [g.id, g.lat, g.lon, g.radius, g.autoDetect])]),
+});
+
+/** After adding a gym "here", or picking one on the workout screen. A running detection can't override it. */
 export function markAtGym(gymId, name, source = 'detected') {
-  set({ place: 'indoor', source, gym: name, gymId });
+  generation++;
+  launchDetection = Promise.resolve('indoor');
+  basis = programBasis();
+  setState({ place: 'indoor', source, gym: name, gymId });
 }
 
-let launchDetection = null;
+/** Dev panel: pretend to be outdoors (until the next reload / launch detection). */
+export function markOutdoor() {
+  generation++;
+  launchDetection = Promise.resolve('outdoor');
+  setState({ place: 'outdoor', source: 'chosen', gym: null, gymId: null });
+}
 
 /** Works out the place (and indoor gym) once per launch and per account. */
 export function detectPlaceOnLaunch() {
-  launchDetection ??= detect();
+  launchDetection ??= detect(++generation);
   return launchDetection;
 }
 
 /** Account or setting changed: start over. */
 export function resetPlace() {
+  generation++;
   launchDetection = null;
+  basis = null;
   state = { place: readLast(), source: 'last', gym: null, gymId: null };
   listeners.forEach((fn) => fn());
 }
+
+// The program changed the facts a finished or running detection went by:
+// the training mode was changed, or the real program arrived after
+// detection gave up waiting for it (first login on a slow network). Work
+// the place out again. An account switch is left to auth.js (resetPlace).
+subscribeProgram(() => {
+  if (!basis) return;
+  const now = programBasis();
+  if (now.scope !== basis.scope || now.key === basis.key) return;
+  resetPlace();
+  detectPlaceOnLaunch();
+});
 
 /** The gym (with a saved location) we're inside, or null. Throws if location is unavailable. */
 async function nearestGym(gyms) {
@@ -81,11 +116,15 @@ async function nearestGym(gyms) {
   );
 }
 
-async function detect() {
+async function detect(run) {
   await programLoaded();
+  if (run !== generation) return state.place;
+  basis = programBasis();
+  // From here on, a newer run or the user's own choice wins: write nothing then.
+  const set = (patch) => run === generation && setState(patch);
   const mode = trainingMode();
   const gyms = indoorGyms();
-  const locatable = gyms.filter(hasLocation);
+  const locatable = detectableGyms(); // a location, and detection not turned off
 
   if (mode === 'outdoor') {
     set({ place: 'outdoor', source: 'setting', gym: null, gymId: null });

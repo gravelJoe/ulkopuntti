@@ -36,6 +36,21 @@ export function plateColor(weight) {
 
 export const isValidPlateWeight = (w) => w > 0 && w <= 50 && Math.abs(w / UNIT - Math.round(w / UNIT)) < 1e-6;
 
+const MAX_PAIRS = 30; // same cap as the plate editor
+
+/**
+ * Two plate sets in one (e.g. the gym's + the user's own): pairs of the same
+ * weight are added together, capped at 30. Empty entries (pairs <= 0) are dropped.
+ */
+export function combinePlates(a, b) {
+  const pairs = new Map();
+  for (const p of [...a, ...b]) {
+    if (!(p.pairs > 0)) continue;
+    pairs.set(p.weight, Math.min(MAX_PAIRS, (pairs.get(p.weight) ?? 0) + p.pairs));
+  }
+  return [...pairs].map(([weight, n]) => ({ weight, pairs: n }));
+}
+
 /**
  * @param {number} total  target total weight (bar + plates)
  * @param {number} bar    bar weight
@@ -100,4 +115,58 @@ export function solvePlates(total, bar, plates) {
     }
   }
   return { exact: false, tooLight: false, perSide: [], lower, higher };
+}
+
+// ── Loadable weights (for weekly progression) ────────────────
+//
+// ctx describes what can be loaded:
+//   { kind: 'barbell', bar, plates }  — bar is the bar's weight in kg
+//   { kind: 'machine', step }         — the weight stack moves in steps
+// The three helpers below expect a usable ctx (see isUsableCtx) and return
+// a weight, or null when nothing is loadable in that direction.
+
+const round2 = (kg) => Math.round(kg * 100) / 100;
+const EPS = 1e-9;
+
+// solvePlates works on a 50 g grid: it treats any total within ±25 g of a
+// loadable one as exact, and builds lower/higher on the bar rounded to 50 g.
+// These two turn its answers back into real weights on the real bar.
+const exactTotal = (kg, bar) => round2(bar + 2 * toKg(toUnits((kg - bar) / 2)));
+const onRealBar = (total, bar) => (total === null ? null : round2(total - toKg(toUnits(bar)) + bar));
+
+/** False when there is nothing to round against (no bar, no plates, no step). */
+export function isUsableCtx(ctx) {
+  if (ctx?.kind === 'machine') return ctx.step > 0;
+  if (ctx?.kind === 'barbell') {
+    return typeof ctx.bar === 'number' && ctx.bar >= 0 && (ctx.plates ?? []).some((p) => p.pairs > 0);
+  }
+  return false;
+}
+
+/** Smallest loadable weight ≥ kg (the bar itself when kg is below the bar). */
+export function loadableAtLeast(kg, ctx) {
+  if (ctx.kind === 'machine') return round2(Math.ceil(kg / ctx.step - EPS) * ctx.step);
+  if (kg <= ctx.bar) return round2(ctx.bar);
+  const r = solvePlates(kg, ctx.bar, ctx.plates);
+  return r.exact ? exactTotal(kg, ctx.bar) : onRealBar(r.higher, ctx.bar);
+}
+
+/** Largest loadable weight ≤ kg, or null below the bar (or below 0 on a machine). */
+export function loadableAtMost(kg, ctx) {
+  if (ctx.kind === 'machine') {
+    const w = Math.floor(kg / ctx.step + EPS) * ctx.step;
+    return w < 0 ? null : round2(w);
+  }
+  if (kg < ctx.bar) return null;
+  const r = solvePlates(kg, ctx.bar, ctx.plates);
+  return r.exact ? exactTotal(kg, ctx.bar) : onRealBar(r.lower, ctx.bar);
+}
+
+/** The loadable weight closest to kg; on a tie the lower one. */
+export function loadableNearest(kg, ctx) {
+  const lo = loadableAtMost(kg, ctx);
+  const hi = loadableAtLeast(kg, ctx);
+  if (lo === null) return hi;
+  if (hi === null) return lo;
+  return hi - kg < kg - lo ? hi : lo;
 }

@@ -13,6 +13,8 @@ const exerciseSchema = new mongoose.Schema(
       ),
       default: undefined,
     },
+    // Indoor progression: the result the user marked (Go up / Repeat / Go down).
+    outcome: { type: String, enum: ['success', 'neutral', 'fail'], default: undefined },
   },
   { _id: false },
 );
@@ -45,8 +47,9 @@ workoutSchema.set('toJSON', {
     workoutId: ret.workoutId,
     place: ret.place ?? 'outdoor',
     gymId: ret.gymId ?? null,
-    startedAt: ret.startedAt.toISOString(),
-    finishedAt: ret.finishedAt.toISOString(),
+    // Null-safe: one bad document must not make the whole list fail to load.
+    startedAt: ret.startedAt?.toISOString() ?? null,
+    finishedAt: ret.finishedAt?.toISOString() ?? null,
     exercises: ret.exercises,
   }),
 });

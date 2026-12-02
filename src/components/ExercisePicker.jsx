@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { useModalFocus } from '../hooks/useModalFocus.js';
 import { SETS_PER_EXERCISE, WEIGHT_STEP } from '../config/workouts.js';
 import { activeExercisesAt, getProgram, newId, saveProgram, useProgram } from '../program/store.js';
 import { SegmentedControl } from './ui.jsx';
@@ -10,6 +11,8 @@ import { SegmentedControl } from './ui.jsx';
  */
 export default function ExercisePicker({ current = null, title = 'Add exercise', place = 'outdoor', onDone, onCancel }) {
   useProgram();
+  const rootRef = useRef(null);
+  useModalFocus(rootRef);
   const [newName, setNewName] = useState('');
   const [newKind, setNewKind] = useState('barbell'); // indoor only
   const [error, setError] = useState('');
@@ -39,7 +42,7 @@ export default function ExercisePicker({ current = null, title = 'Add exercise',
   }
 
   return (
-    <div className="picker" role="dialog" aria-modal="true" aria-label={title}>
+    <div ref={rootRef} className="picker" role="dialog" aria-modal="true" aria-label={title}>
       <header className="picker-bar">
         <button type="button" className="picker-bar-btn" onClick={onCancel}>
           Cancel

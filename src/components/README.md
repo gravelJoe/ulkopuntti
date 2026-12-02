@@ -47,7 +47,9 @@ and `{ type: 'setBar', slot, barId }`.
   replaces it, and the replaced dialog resolves `null` (dismissed).
   The cancel button (or the only button) gets focus when the dialog opens.
 - `WeightStepper` passes every value through `clampWeight` from
-  `../workout/session.js` (0 to 999 kg, rounded to 0.01). The decrease button
+  `../workout/session.js` (0 to 999 kg, rounded to 0.01). − and + use
+  `stepWeight`, so a weight off the step grid (a suggested 62.5 kg with a
+  5 kg step) moves to the nearest grid weight (60 or 65). The decrease button
   is disabled when `value <= 0`. Typed text accepts `,` as a decimal separator.
   Non-numeric input is ignored.
 - `ExerciseCard` reads `slot.selected`, `slot.weight[id]`, `slot.sets[id]`,

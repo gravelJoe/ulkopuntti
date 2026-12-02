@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadProgram } from '../test/program.js';
-import { sessionReducer, toSavedSession } from './session.js';
+import { sessionReducer, stepWeight, toSavedSession } from './session.js';
 
 // Bar 20 kg. Gym: one pair of 10s. Own: one pair of 1.25s.
 // Plan "up" from 40 by 2.5 → 42.5: loadable only with own plates (20 + 2×11.25).
@@ -125,5 +125,26 @@ describe('toSavedSession', () => {
     expect(toSavedSession(withOutcome('fail')).exercises).toHaveLength(1);
     expect(toSavedSession(withOutcome('success')).exercises).toHaveLength(0);
     expect(toSavedSession(withOutcome('neutral')).exercises).toHaveLength(0);
+  });
+});
+
+describe('stepWeight', () => {
+  it('on the grid: one step up or down', () => {
+    expect(stepWeight(60, 5, 1)).toBe(65);
+    expect(stepWeight(60, 5, -1)).toBe(55);
+    expect(stepWeight(62.5, 2.5, 1)).toBe(65);
+  });
+
+  it('a suggested weight off the grid moves to the grid, not by a whole step', () => {
+    expect(stepWeight(62.5, 5, 1)).toBe(65);
+    expect(stepWeight(62.5, 5, -1)).toBe(60);
+    expect(stepWeight(61.25, 2.5, 1)).toBe(62.5);
+    expect(stepWeight(61.25, 2.5, -1)).toBe(60);
+  });
+
+  it('decimal steps without float drift, and never below 0', () => {
+    expect(stepWeight(0.3, 0.1, 1)).toBe(0.4);
+    expect(stepWeight(2, 5, -1)).toBe(0);
+    expect(stepWeight(0, 5, -1)).toBe(0);
   });
 });

@@ -17,6 +17,20 @@ export function clampWeight(kg) {
   return Math.min(999, Math.max(0, Math.round(kg * 100) / 100));
 }
 
+/**
+ * The next weight up (dir 1) or down (dir -1) on the step grid (multiples of
+ * `step`). A weight off the grid, such as a suggested 62.5 kg with a 5 kg step,
+ * moves to the nearest grid weight in that direction (65 or 60), so − and +
+ * don't keep the odd half.
+ */
+export function stepWeight(kg, step, dir) {
+  if (!(step > 0)) return clampWeight(kg);
+  const steps = kg / step;
+  const onGrid = Math.abs(steps - Math.round(steps)) < 1e-6;
+  const index = onGrid ? Math.round(steps) + dir : dir > 0 ? Math.ceil(steps) : Math.floor(steps);
+  return clampWeight(index * step);
+}
+
 const emptySets = (exerciseId) => Array(exerciseSets(exerciseId)).fill(false);
 const mapOptions = (options, fn) => Object.fromEntries(options.map((id) => [id, fn(id)]));
 

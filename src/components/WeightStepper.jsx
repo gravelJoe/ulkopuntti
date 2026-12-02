@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { WEIGHT_STEP } from '../config/workouts.js';
-import { clampWeight } from '../workout/session.js';
+import { clampWeight, stepWeight } from '../workout/session.js';
 import { formatWeight } from '../utils/format.js';
 
 /** [ − ]  62.5 kg  [ + ]  — tap the number to type an exact value. */
@@ -34,7 +34,7 @@ export default function WeightStepper({ value, onChange, label, step = WEIGHT_ST
         className="stepper-btn"
         aria-label={`${label}: decrease`}
         disabled={value <= 0}
-        onClick={() => onChange(clampWeight(value - step))}
+        onClick={() => onChange(stepWeight(value, step, -1))}
       >
         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10h14" /></svg>
       </button>
@@ -65,7 +65,7 @@ export default function WeightStepper({ value, onChange, label, step = WEIGHT_ST
       <button
         className="stepper-btn"
         aria-label={`${label}: increase`}
-        onClick={() => onChange(clampWeight(value + step))}
+        onClick={() => onChange(stepWeight(value, step, 1))}
       >
         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10h14M10 3v14" /></svg>
       </button>
